@@ -8,11 +8,11 @@ import { checkMachineTravel } from '../core/limits';
 import { jobTiming, progressPlan } from '../core/gcodeTime';
 import { importSvg } from '../io/svg';
 import { importPdf, importRaster } from '../io/image';
-import { textToPaths, type TextAlign } from '../io/text';
+import { layoutLine, placeOnPath, textToPaths, type TextAlign, type TextOnPathOptions } from '../io/text';
 import { parseProject, serializeProject } from '../io/project';
 import { traceBitmap, type TraceOptions } from '../core/trace';
 import { useGrbl, type GrblStatus } from '../machine/useGrbl';
-import { allTranslations, errorText, LANGS, setLang, t, useLang, type Key, type Lang } from '../i18n';
+import { allTranslations, errorText, getLang, LANGS, setLang, t, useLang, type Key, type Lang } from '../i18n';
 import { Workspace, type NewItem, type Tool } from './Workspace';
 import { TextDialog } from './TextDialog';
 import { useHistory } from './useHistory';
@@ -21,7 +21,7 @@ import { TestGridDialog } from './TestGridDialog';
 import { migrateLegacyOrder } from '../core/layers';
 import { booleanPaths, type BoolOp } from '../core/boolean';
 import { itemWithPaths, worldPaths } from '../core/nodes';
-import { groupItems, ungroupItem } from '../core/group';
+import { breakApart, containedIds, groupItems, openShapeIds, smallerIds, ungroupItem } from '../core/group';
 import { builtinPresets, normalizePresets, presetFromLayer, presetToLayer } from '../core/materials';
 import { buildTestGrid, type TestGridOptions } from '../core/testGrid';
 import { cleanScanOffsets } from '../core/scanOffset';
@@ -29,7 +29,10 @@ import { applyNestResult, buildNestPlan, DEFAULT_NEST, type NestOptions, type Ne
 import { nest, type NestResult } from '../core/nest';
 import { NestDialog } from './NestDialog';
 import { PALETTE, Palette, PropertyBar, TOOL_LAYERS, ToolBar, type PropertyActions } from './DesignBars';
-import { circularArray, closePaths, gridArray, offsetPaths, removeDuplicates } from '../core/designTools';
+import { circularArray, closePaths, filletPaths, gridArray, offsetPaths, removeDuplicates } from '../core/designTools';
+import { FilletDialog, QrDialog, SmallerDialog, TextPathDialog, VarTextDialog, type QrSpec } from './DesignDialogs';
+import { qrPaths } from '../core/qr';
+import { advanceVars, DEFAULT_VARS, expandVars, hasVars, normalizeVars, type VarState } from '../core/varText';
 import { CircularArrayDialog, ClosePathsDialog, GridArrayDialog, OffsetDialog, type CircularSpec, type GridSpec, type OffsetSpec } from './ToolDialogs';
 import { clampFireMax } from './Panels';
 import { AirBadge, ConnectionPanel, ConsolePanel, ItemPanel, JobPanel, JogPanel, type SavedPos } from './Panels';
@@ -336,6 +339,14 @@ export function App() {
   /** Selected objects that may be changed (locked ones stay where they are) */
   const editSet = new Set(selItems.filter((i) => !i.locked).map((i) => i.id));
   const [toolDlg, setToolDlg] = useState<'offset' | 'grid' | 'circ' | 'close' | null>(null);
+  /** Phase 7 dialogs */
+  const [designDlg, setDesignDlg] = useState<'fillet' | 'smaller' | 'qr' | 'vars' | null>(null);
+  /** Text on path: the text object and the path it follows, as they were when the dialog opened */
+  const [textPath, setTextPath] = useState<{ text: Item; path: Item; applied: boolean } | null>(null);
+  const [snapObjects, setSnapObjects] = useStored('snapObjects', true);
+  const [varsRaw, setVarsRaw] = useStored<VarState>('varText', DEFAULT_VARS);
+  const vars = normalizeVars(varsRaw);
+  const setVars = (v: VarState) => setVarsRaw(normalizeVars(v));
   const patchItem = (id: string, patch: Partial<Item>) => setItems((a) => a.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   // Typing into one layer field collapses into a single undo step
   const patchLayer = (id: string, patch: Partial<Layer>) =>
@@ -457,6 +468,12 @@ export function App() {
   useEffect(() => {
     const p = g.progress;
     if (p?.state === 'aborted' && p.reason === 'stopped') setReturnOffer(jobStart.current);
+    // Variable text: the next piece gets the next serial number / CSV row
+    if (p?.state === 'done' && vars.advance && items.some((i) => i.text && hasVars(i.text.text))) {
+      const nv = advanceVars(vars);
+      setVars(nv);
+      g.push(t('vt.advanced', { serial: expandVars('{serial}', nv), row: nv.row + 1 }));
+    }
     if (p?.state === 'running') setReturnOffer(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g.progress?.state]);
@@ -880,10 +897,19 @@ export function App() {
     g.push(t('trace.done', { n: paths.length, name: selected.name }));
   }
 
-  async function addText(spec: { text: string; font: string; size: number; align: TextAlign; layerId: string }, at?: Pt) {
-    const r = await textToPaths(spec.text, spec.font, spec.size, spec.align);
+  /** The words a text object shows: its template with {serial}, {date}, {csv:…} filled in */
+  const shownText = (template: string, v: VarState = vars) => {
+    if (!hasVars(template)) return template;
+    const s = expandVars(template, v, new Date(), getLang());
+    return s.trim() ? s : template;
+  };
+  const renderText = (spec: { text: string; font: string; size: number; align: TextAlign; weld?: boolean }, v: VarState = vars) =>
+    textToPaths(shownText(spec.text, v), spec.font, spec.size, spec.align, 1.2, { weld: spec.weld });
+
+  async function addText(spec: { text: string; font: string; size: number; align: TextAlign; layerId: string; weld?: boolean }, at?: Pt) {
+    const r = await renderText(spec);
     const name = t('text.itemName', { text: spec.text.split('\n')[0].slice(0, 20) });
-    const text = { text: spec.text, font: spec.font, size: spec.size, align: spec.align };
+    const text = { text: spec.text, font: spec.font, size: spec.size, align: spec.align, weld: spec.weld };
     addItem({ name, kind: 'vector', text, paths: r.paths, srcW: r.w, srcH: r.h, w: r.w, h: r.h, layerId: spec.layerId }, at);
   }
 
@@ -892,8 +918,13 @@ export function App() {
    * (same scale factors), and the object stays anchored by its alignment: left text keeps
    * its left edge, right text its right edge, centered text its center.
    */
-  async function updateText(it: Item, spec: { text: string; font: string; size: number; align: TextAlign; layerId: string }) {
-    const r = await textToPaths(spec.text, spec.font, spec.size, spec.align);
+  async function updateText(it: Item, spec: { text: string; font: string; size: number; align: TextAlign; layerId: string; weld?: boolean }) {
+    patchItem(it.id, await textPatch(it, spec));
+  }
+
+  /** New geometry for a text object (keeps the user's stretching and the alignment anchor) */
+  async function textPatch(it: Item, spec: { text: string; font: string; size: number; align: TextAlign; layerId: string; weld?: boolean }, v: VarState = vars): Promise<Partial<Item>> {
+    const r = await renderText(spec, v);
     const sx = it.srcW > 0 ? it.w / it.srcW : 1;
     const sy = it.srcH > 0 ? it.h / it.srcH : 1;
     const w = r.w * sx;
@@ -903,8 +934,117 @@ export function App() {
     const nameOf = (s: string) => t('text.itemName', { text: s.split('\n')[0].slice(0, 20) });
     // Names the user typed are kept; generated ones follow the new text
     const autoName = !it.text || it.name === nameOf(it.text.text);
-    const text = { text: spec.text, font: spec.font, size: spec.size, align: spec.align };
-    patchItem(it.id, { text, paths: r.paths, srcW: r.w, srcH: r.h, w, h, x, y, layerId: spec.layerId, ...(autoName ? { name: nameOf(spec.text) } : {}) });
+    const text = { text: spec.text, font: spec.font, size: spec.size, align: spec.align, weld: spec.weld };
+    return { text, paths: r.paths, srcW: r.w, srcH: r.h, w, h, x, y, layerId: spec.layerId, ...(autoName ? { name: nameOf(spec.text) } : {}) };
+  }
+
+  /** Redraw every text object with variables (after the serial number or CSV row changed) */
+  async function refreshVarTexts(v: VarState) {
+    const its = hist.state.items.filter((i) => i.text && hasVars(i.text.text));
+    if (!its.length) return;
+    const patches = new Map<string, Partial<Item>>();
+    for (const it of its) {
+      try {
+        patches.set(it.id, await textPatch(it, { ...it.text!, layerId: it.layerId }, v));
+      } catch {
+        /* a value the font cannot draw: keep the old look */
+      }
+    }
+    liveItems((a) => a.map((i) => (patches.has(i.id) ? { ...i, ...patches.get(i.id) } : i)));
+  }
+  const varsKey = `${vars.serial}|${vars.digits}|${vars.row}|${vars.csv?.name ?? ''}|${vars.csv?.rows.length ?? 0}`;
+  useEffect(() => {
+    refreshVarTexts(vars);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [varsKey]);
+
+  // ---------- Phase 7 design tools ----------
+  function filletSelected(r: number) {
+    const targets = selItems.filter((i) => i.kind === 'vector' && i.paths && !i.locked);
+    if (!targets.length) return g.push(t('fil.none'));
+    const ids = new Set(targets.map((i) => i.id));
+    setItems((a) => a.map((i) => (ids.has(i.id) ? itemWithPaths(i, filletPaths(worldPaths(i), r)) : i)));
+  }
+  function breakApartSelected() {
+    const split = new Map<string, Item[]>();
+    for (const it of selItems) {
+      if (it.locked) continue;
+      const parts = breakApart(it);
+      if (parts.length) split.set(it.id, parts);
+    }
+    if (!split.size) return g.push(t('brk.nothing'));
+    const n = [...split.values()].reduce((s, p) => s + p.length, 0);
+    if (n > 3000 && !confirm(t('group.manyParts', { n }))) return;
+    setItems((a) => a.flatMap((i) => split.get(i.id) ?? [i]));
+    setSelectedIds([...selItems.filter((i) => !split.has(i.id)).map((i) => i.id), ...[...split.values()].flat().map((i) => i.id)]);
+    g.push(t('brk.done', { n }));
+  }
+  const visibleItems = () => items.filter((i) => !layers.find((l) => l.id === i.layerId)?.hidden);
+  function selectFound(ids: string[]) {
+    setSelectedIds(ids);
+    g.push(t('sel.found', { n: ids.length }));
+  }
+  /** Paste the copied objects exactly where they were */
+  function pasteInPlace() {
+    if (!clipboard.current.length) return;
+    const c = cloneItems(clipboard.current, 0, 0);
+    setItems((a) => [...a, ...c]);
+    setSelectedIds(c.map((i) => i.id));
+  }
+  /** Move the selection so its anchor point lands on the same anchor of the bed (or on the laser head) */
+  function moveSelectionTo(a: Anchor | 'laser') {
+    const movable = selItems.filter((i) => !i.locked);
+    if (!movable.length) return;
+    const b = selBounds(movable);
+    let dx: number;
+    let dy: number;
+    if (a === 'laser') {
+      dx = g.status.wpos.x - (b.minX + b.maxX) / 2;
+      dy = g.status.wpos.y - (b.minY + b.maxY) / 2;
+    } else {
+      const fx = a.includes('l') ? 0 : a.includes('r') ? 1 : 0.5;
+      const fy = a.startsWith('t') ? 1 : a.startsWith('b') ? 0 : 0.5;
+      dx = fx * machine.bedW - (b.minX + fx * (b.maxX - b.minX));
+      dy = fy * machine.bedH - (b.minY + fy * (b.maxY - b.minY));
+    }
+    setItems((all) => moveItems(all, new Set(movable.map((i) => i.id)), dx, dy));
+  }
+  function addQr(s: QrSpec) {
+    try {
+      const paths = qrPaths(shownText(s.text), s.size, s.level, s.invert);
+      const name = t('qr.itemName', { text: s.text.slice(0, 24) });
+      addItem({ name, kind: 'vector', paths, srcW: s.size, srcH: s.size, w: s.size, h: s.size, layerId: s.layerId });
+      setDesignDlg(null);
+    } catch (e) {
+      alert(t('qr.failed', { msg: errorText(e) }));
+    }
+  }
+  function openTextPath() {
+    const text = selItems.find((i) => i.text);
+    const path = selItems.find((i) => i !== text && i.kind === 'vector' && i.paths?.length);
+    if (selItems.length !== 2 || !text || !path) return alert(t('tp.needTwo'));
+    setTextPath({ text, path, applied: false });
+  }
+  async function applyTextPath(o: TextOnPathOptions) {
+    const tp = textPath;
+    if (!tp?.text.text) return;
+    const src = tp.text.text;
+    const wp = worldPaths(tp.path);
+    const longest = wp.reduce((best, pl) => (pl.length > best.length ? pl : best), wp[0] ?? []);
+    try {
+      const glyphs = await layoutLine(shownText(src.text).replace(/\r?\n/g, ' '), src.font, src.size);
+      const paths = placeOnPath(glyphs, longest, o);
+      if (!paths.length) return;
+      const next = itemWithPaths({ ...tp.text, name: t('tp.itemName', { text: src.text.slice(0, 20) }) }, paths);
+      const upd = (a: Item[]) => a.map((i) => (i.id === tp.text.id ? next : i));
+      if (tp.applied) liveItems(upd);
+      else {
+        setItems(upd);
+        setTextPath({ ...tp, applied: true });
+      }
+    } catch (e) {
+      alert(errorText(e));
+    }
   }
 
   // ---------- Project files ----------
@@ -1071,6 +1211,16 @@ export function App() {
         if (canMove) jog(jd[0], jd[1]);
         return;
       }
+      if (e.ctrlKey && e.altKey && k === 'v') {
+        e.preventDefault();
+        pasteInPlace();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && k === 'b') {
+        e.preventDefault();
+        breakApartSelected();
+        return;
+      }
       if (e.ctrlKey) {
         const fn: Record<string, () => void> = e.shiftKey
           ? {
@@ -1155,6 +1305,25 @@ export function App() {
       setPreviewDlg({ lines: j.lines, start: startPoint(jobOpt), initialLine: args[0] !== undefined ? Math.round(j.lines.length * args[0]) : undefined });
     }
     if (name === 'toolDlg') setToolDlg(args[0]);
+    if (name === 'p7') {
+      // Phase 7 test hooks
+      const [cmd, ...r] = args;
+      if (cmd === 'text') await addText({ text: r[0], font: r[1], size: r[2], align: 'center', layerId: r[3] }, { x: r[4], y: r[5] });
+      if (cmd === 'qr') addQr(r[0]);
+      if (cmd === 'circle') {
+        const [cx, cy, rad] = r;
+        const pl = Array.from({ length: 121 }, (_, i) => ({ x: rad + rad * Math.cos((i * Math.PI) / 60), y: rad + rad * Math.sin((i * Math.PI) / 60) }));
+        addItem({ name: 'circle', kind: 'vector', paths: [pl], srcW: 2 * rad, srcH: 2 * rad, w: 2 * rad, h: 2 * rad, layerId: r[3] }, { x: cx - rad, y: cy - rad });
+      }
+      if (cmd === 'rect') addItem({ name: 'rect', kind: 'vector', paths: [[{ x: 0, y: 0 }, { x: r[2], y: 0 }, { x: r[2], y: r[3] }, { x: 0, y: r[3] }, { x: 0, y: 0 }]], srcW: r[2], srcH: r[3], w: r[2], h: r[3], layerId: r[4] }, { x: r[0], y: r[1] });
+      if (cmd === 'textpath') setTextPath({ text: items[r[0]], path: items[r[1]], applied: false });
+      if (cmd === 'tpApply') await applyTextPath(r[0]);
+      if (cmd === 'fillet') setItems((a) => a.map((i, k) => (k === r[0] ? itemWithPaths(i, filletPaths(worldPaths(i), r[1])) : i)));
+      if (cmd === 'dlg') setDesignDlg(r[0]);
+      if (cmd === 'vars') setVars({ ...vars, ...r[0] });
+      if (cmd === 'textDlg') setTextAt({ x: 100, y: 100 });
+      if (cmd === 'clear') setItems([]);
+    }
     if (name === 'p6') {
       // Phase 6 dialogs: ['p6', 'opt' | 'macro' | 'gs' | 'check' | 'ov', data?]
       if (args[0] === 'opt') setOptOpen(true);
@@ -1475,10 +1644,14 @@ export function App() {
         { label: t('menu.cut'), shortcut: 'Ctrl+X', action: () => (copySelected(), deleteSelected()), disabled: !hasSel },
         { label: t('menu.copy'), shortcut: 'Ctrl+C', action: copySelected, disabled: !hasSel },
         { label: t('menu.paste'), shortcut: 'Ctrl+V', action: paste },
+        { label: t('menu.pasteInPlace'), shortcut: 'Ctrl+Alt+V', action: pasteInPlace },
         { label: t('menu.duplicate'), shortcut: 'Ctrl+D', action: duplicateSelected, disabled: !hasSel },
         { label: t('menu.delete'), shortcut: 'Del', action: deleteSelected, disabled: !hasSel },
         { sep: true },
         { label: t('menu.selectAll'), shortcut: 'Ctrl+A', action: () => setSelectedIds(visibleIds()) },
+        { label: t('sel.open'), action: () => selectFound(openShapeIds(visibleItems())), disabled: !items.length },
+        { label: t('sel.contained'), action: () => selectFound(containedIds(visibleItems(), selItems)), disabled: !hasSel },
+        { label: t('sel.smaller'), action: () => setDesignDlg('smaller'), disabled: !items.length },
         { label: t('menu.invert'), shortcut: 'Ctrl+Shift+I', action: invertSelection },
         { label: t('menu.selectLayer', { name: activeLayer?.name ?? '' }), action: () => activeLayer && selectLayerObjects(activeLayer.id) },
         { sep: true },
@@ -1491,6 +1664,7 @@ export function App() {
       items: () => [
         { label: t('menu.group'), shortcut: 'Ctrl+G', action: groupSelected, disabled: selItems.length < 2 },
         { label: t('menu.ungroup'), shortcut: 'Ctrl+U', action: ungroupSelected, disabled: !hasSel },
+        { label: t('brk.menu'), shortcut: 'Alt+B', action: breakApartSelected, disabled: !hasSel },
         { sep: true },
         { label: t('prop.flipH'), shortcut: 'Ctrl+Shift+H', action: () => applyTransform(0, true, false), disabled: !hasSel },
         { label: t('prop.flipV'), shortcut: 'Ctrl+Shift+V', action: () => applyTransform(0, false, true), disabled: !hasSel },
@@ -1507,6 +1681,16 @@ export function App() {
         },
         { label: t('menu.distribute'), disabled: selItems.length < 3, sub: [{ label: t('dist.x'), action: () => propActions.distribute('x') }, { label: t('dist.y'), action: () => propActions.distribute('y') }] },
         { label: t('menu.centerBed'), action: centerOnBed, disabled: !hasSel },
+        {
+          label: t('mt.menu'),
+          disabled: !hasSel,
+          sub: [
+            ...(['tl', 't', 'tr', 'l', 'c', 'r', 'bl', 'b', 'br'] as Anchor[]).map((a) => ({ label: t(`mt.${a}` as Key), action: () => moveSelectionTo(a) })),
+            { sep: true } as MenuItem,
+            { label: t('mt.laser'), action: () => moveSelectionTo('laser'), disabled: !g.connected },
+          ],
+        },
+        { label: t('mt.laserTo'), action: () => selB && goTo(+((selB.minX + selB.maxX) / 2).toFixed(2), +((selB.minY + selB.maxY) / 2).toFixed(2)), disabled: !hasSel || !canMove },
         { sep: true },
         { label: t('menu.union'), action: () => booleanSelected('union'), disabled: selItems.length < 2 },
         { label: t('menu.subtract'), action: () => booleanSelected('subtract'), disabled: selItems.length < 2 },
@@ -1536,6 +1720,11 @@ export function App() {
         { label: t('tool.star'), checked: tool === 'polygon' && star, action: () => (setStar(true), setTool('polygon')) },
         { label: t('tool.trim'), shortcut: 'Ctrl+K', checked: tool === 'trim', action: () => setTool('trim') },
         { label: t('tool.measure'), shortcut: 'Alt+M', checked: tool === 'measure', action: () => setTool('measure') },
+        { sep: true },
+        { label: t('fil.title'), action: () => setDesignDlg('fillet'), disabled: !hasSel },
+        { label: t('tp.title'), action: openTextPath, disabled: selItems.length !== 2 },
+        { label: t('qr.title'), action: () => setDesignDlg('qr') },
+        { label: t('vt.title'), action: () => setDesignDlg('vars') },
       ],
     },
     {
@@ -1548,6 +1737,8 @@ export function App() {
         { label: t('zoom.out'), shortcut: 'Ctrl+−', action: () => zoom('out') },
         { label: t('ws.fitTip'), shortcut: 'Ctrl+0', action: () => zoom('fit') },
         { label: t('zoom.objects'), shortcut: 'F', action: () => zoom('objects') },
+        { sep: true },
+        { label: t('snap.objects'), checked: snapObjects, action: () => setSnapObjects(!snapObjects) },
         { sep: true },
         { label: t('side.layers'), checked: topTab === 'layers', action: () => setTopTab('layers') },
         { label: t('side.object'), checked: topTab === 'object', action: () => setTopTab('object') },
@@ -1672,6 +1863,8 @@ export function App() {
         ['P', t('tool.polygon')],
         ['T · Ctrl+T', t('tool.text')],
         ['Ctrl+K', t('tool.trim')],
+        ['Ctrl+Alt+V', t('menu.pasteInPlace')],
+        ['Alt+B', t('brk.menu')],
         ['Alt+M', t('tool.measure')],
         ['Alt+O', t('ofs.title')],
       ],
@@ -1818,6 +2011,7 @@ export function App() {
             tool={tool}
             polygonSides={sides}
             polygonStar={star ? 0.5 : undefined}
+            snapObjects={snapObjects}
             activeLayer={activeLayer}
             onSelect={setSelectedIds}
             onBeginEdit={hist.checkpoint}
@@ -1992,6 +2186,11 @@ export function App() {
       {toolDlg === 'offset' && <OffsetDialog onOk={offsetSelected} onClose={() => setToolDlg(null)} />}
       {toolDlg === 'grid' && selB && <GridArrayDialog size={{ w: selB.maxX - selB.minX, h: selB.maxY - selB.minY }} onOk={gridArraySelected} onClose={() => setToolDlg(null)} />}
       {toolDlg === 'circ' && selB && <CircularArrayDialog center={{ x: (selB.minX + selB.maxX) / 2, y: (selB.minY + selB.maxY) / 2 }} onOk={circularArraySelected} onClose={() => setToolDlg(null)} />}
+      {designDlg === 'fillet' && <FilletDialog onOk={(r) => (filletSelected(r), setDesignDlg(null))} onClose={() => setDesignDlg(null)} />}
+      {designDlg === 'smaller' && <SmallerDialog onOk={(v) => (selectFound(smallerIds(visibleItems(), v)), setDesignDlg(null))} onClose={() => setDesignDlg(null)} />}
+      {designDlg === 'qr' && <QrDialog layers={layers} onOk={addQr} onClose={() => setDesignDlg(null)} />}
+      {designDlg === 'vars' && <VarTextDialog vars={vars} setVars={setVars} onClose={() => setDesignDlg(null)} />}
+      {textPath && <TextPathDialog onApply={applyTextPath} onClose={() => setTextPath(null)} />}
       {toolDlg === 'close' && <ClosePathsDialog onOk={closePathsSelected} onClose={() => setToolDlg(null)} />}
       {previewDlg && (
         <PreviewDialog

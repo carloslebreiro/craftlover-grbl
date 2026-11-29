@@ -22,7 +22,7 @@ const api = {
   onStopping: (cb: (v: { on: boolean }) => void) => on('grbl:stopping', cb),
   openFiles: () => ipcRenderer.invoke('file:open'),
   saveText: (name: string, text: string, kind?: 'gcode' | 'project' | 'settings') => ipcRenderer.invoke('file:saveText', name, text, kind),
-  openText: (kind: 'gcode' | 'settings') => ipcRenderer.invoke('file:openText', kind),
+  openText: (kind: 'gcode' | 'settings' | 'csv') => ipcRenderer.invoke('file:openText', kind),
   readSettings: () => ipcRenderer.invoke('grbl:readSettings'),
   openProject: () => ipcRenderer.invoke('file:openProject'),
   saveProject: (text: string, saveAs: boolean, defaultName: string) => ipcRenderer.invoke('project:save', text, saveAs, defaultName),

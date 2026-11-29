@@ -247,3 +247,4 @@ kbd { background: #16181c; border: 1px solid var(--line); border-bottom-width: 2
 .gs-cal { display: grid; grid-template-columns: auto 64px auto minmax(70px, 1fr) auto minmax(70px, 1fr); gap: 6px; align-items: center; }
 .gs-cal label { color: var(--muted); white-space: nowrap; }
 .gs-cal select, .gs-cal input { width: 100%; min-width: 0; box-sizing: border-box; }
+.chk input[type=checkbox] { flex: 0 0 auto; }

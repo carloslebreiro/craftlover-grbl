@@ -104,6 +104,8 @@ export interface TextSource {
   /** Font size (mm) */
   size: number;
   align: 'left' | 'center' | 'right';
+  /** Overlapping letters merged into one outline */
+  weld?: boolean;
 }
 
 export interface Item {

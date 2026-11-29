@@ -21,6 +21,7 @@
     "dist": "npm run build && electron-builder --win --publish never"
   },
   "dependencies": {
+    "qrcode-generator": "^2.0.4",
     "serialport": "^13.0.0"
   },
   "devDependencies": {

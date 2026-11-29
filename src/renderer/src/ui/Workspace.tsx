@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { buildSnapIndex, findSnap, type SnapIndex, type SnapPoint } from '../core/snap';
 import type { Bounds, Item, Layer, Polyline, Pt, ShapeSpec } from '../core/types';
 import { copyOffsets, isEmpty, itemBounds, placedPaths, pathsBounds } from '../core/geometry';
 import { regularPolygonBox, shapePaths } from '../core/shapes';
@@ -22,6 +23,8 @@ interface Props {
   polygonSides: number;
   /** Polygon tool draws a star with this inner radius ratio (undefined = regular polygon) */
   polygonStar?: number;
+  /** Snap to object vertices, midpoints, centres and crossings (Alt switches it off while held) */
+  snapObjects?: boolean;
   activeLayer: Layer | undefined;
   onSelect: (ids: string[]) => void;
   /** Record an undo step before a drag starts */
@@ -118,6 +121,7 @@ export function Workspace(p: Props) {
   const [cursor, setCursor] = useState<Pt | null>(null);
   const [space, setSpace] = useState(false);
   const userMoved = useRef(false);
+  const [snapMark, setSnapMark] = useState<SnapPoint | null>(null);
 
   const selSet = new Set(p.selectedIds);
   const hiddenLayers = new Set(p.layers.filter((l) => l.hidden).map((l) => l.id));
@@ -431,6 +435,19 @@ export function Workspace(p: Props) {
       ctx.setLineDash([]);
     }
 
+    // Snap target under the cursor: □ vertex, △ midpoint, ○ centre, ✕ crossing
+    if (snapMark) {
+      const [x, y] = toS(snapMark.p.x, snapMark.p.y);
+      ctx.strokeStyle = '#ff2fd0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (snapMark.kind === 'vertex') ctx.rect(x - 5, y - 5, 10, 10);
+      else if (snapMark.kind === 'mid') (ctx.moveTo(x, y - 6), ctx.lineTo(x + 6, y + 5), ctx.lineTo(x - 6, y + 5), ctx.closePath());
+      else if (snapMark.kind === 'center') ctx.arc(x, y, 6, 0, Math.PI * 2);
+      else (ctx.moveTo(x - 6, y - 6), ctx.lineTo(x + 6, y + 6), ctx.moveTo(x + 6, y - 6), ctx.lineTo(x - 6, y + 6));
+      ctx.stroke();
+    }
+
     // Measure tool: the line with its length, X/Y distances and angle
     if (overlay.measure) {
       const { a, b } = overlay.measure;
@@ -545,7 +562,7 @@ export function Workspace(p: Props) {
       ctx.stroke();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.items, p.layers, p.selectedIds, p.preview, p.jobFrame, p.laserPos, p.userOrigin, p.bedW, p.bedH, view, size, tick, overlay, pen, cursor && p.tool === 'line' ? cursor : null, p.tool, node]);
+  }, [p.items, p.layers, p.selectedIds, p.preview, p.jobFrame, p.laserPos, p.userOrigin, p.bedW, p.bedH, view, size, tick, overlay, pen, cursor && p.tool === 'line' ? cursor : null, p.tool, node, snapMark]);
 
   // ---------- Mouse ----------
   const local = (e: React.MouseEvent) => {
@@ -553,6 +570,24 @@ export function Workspace(p: Props) {
     return { sx: e.clientX - r.left, sy: e.clientY - r.top };
   };
   const tolMM = () => 5 / view.scale;
+
+  // ---------- Object snapping ----------
+  const snapCache = useRef<{ items: Item[]; ix: SnapIndex } | null>(null);
+  const snapIndex = (src: Item[]) => {
+    if (snapCache.current?.items !== src) {
+      const objs = src
+        .filter(shown)
+        .map((it) => {
+          const paths = it.kind === 'vector' && it.paths ? worldPaths(it) : [];
+          return { id: it.id, paths, b: paths.length ? pathsBounds(paths) : { minX: it.x, minY: it.y, maxX: it.x + it.w, maxY: it.y + it.h } };
+        });
+      snapCache.current = { items: src, ix: buildSnapIndex(objs) };
+    }
+    return snapCache.current.ix;
+  };
+  /** The object point under the cursor to snap to (none when off or Alt is held) */
+  const objSnap = (m: Pt, e: { altKey: boolean }, skip?: Set<string>, src: Item[] = p.items): SnapPoint | null =>
+    p.snapObjects && !e.altKey ? findSnap(snapIndex(src), m, 8 / view.scale, skip) : null;
 
   const topHit = (m: Pt) => {
     for (let i = p.items.length - 1; i >= 0; i--) {
@@ -571,6 +606,8 @@ export function Workspace(p: Props) {
       const a = Math.round(Math.atan2(m.y - prev.y, m.x - prev.x) / (Math.PI / 12)) * (Math.PI / 12);
       return { x: prev.x + d * Math.cos(a), y: prev.y + d * Math.sin(a) };
     }
+    const o = objSnap(m, e);
+    if (o) return o.p;
     return { x: snap(m.x, !e.altKey), y: snap(m.y, !e.altKey) };
   };
 
@@ -636,8 +673,9 @@ export function Workspace(p: Props) {
       return;
     }
     if (p.tool === 'measure') {
-      drag.current = { kind: 'measure', start: m };
-      setOverlay({ measure: { a: m, b: m } });
+      drag.current = { kind: 'measure', start: objSnap(m, e)?.p ?? m };
+      const ms = objSnap(m, e)?.p ?? m;
+      setOverlay({ measure: { a: ms, b: ms } });
       return;
     }
     if (p.tool === 'node') {
@@ -720,11 +758,11 @@ export function Workspace(p: Props) {
       }
       const ids = unlocked(selSet.has(hit.id) ? selSet : new Set([hit.id]));
       if (!selSet.has(hit.id)) p.onSelect([hit.id]);
-      if (ids.size) drag.current = { kind: 'move', base: p.items, ids, start: m, moved: false };
+      if (ids.size) drag.current = { kind: 'move', base: p.items, ids, start: objSnap(m, e)?.p ?? m, moved: false };
       return;
     }
     if (sb && m.x >= sb.minX && m.x <= sb.maxX && m.y >= sb.minY && m.y <= sb.maxY && !e.shiftKey) {
-      if (movable.size) drag.current = { kind: 'move', base: p.items, ids: movable, start: m, moved: false };
+      if (movable.size) drag.current = { kind: 'move', base: p.items, ids: movable, start: objSnap(m, e)?.p ?? m, moved: false };
       return;
     }
     drag.current = { kind: 'marquee', start: m, additive: e.shiftKey || e.ctrlKey };
@@ -755,6 +793,11 @@ export function Workspace(p: Props) {
       }
       p.onCursor(cpt, info);
     }
+    // Snap marker: drawing tools and measuring show where the next point would land
+    if (!d || d.kind === 'draw') {
+      const drawing = p.tool === 'line' || p.tool === 'rect' || p.tool === 'ellipse' || p.tool === 'polygon' || p.tool === 'measure';
+      setSnapMark(drawing && !(p.tool === 'line' && pen.length && e.shiftKey) ? objSnap(m, e) : null);
+    }
     if (p.tool === 'trim' && !d) {
       const c = trimAt(m);
       setOverlay(c ? { trim: c.r.removed } : {});
@@ -769,8 +812,11 @@ export function Workspace(p: Props) {
         setView((v) => ({ ...v, ox: d.ox + (sx - d.sx), oy: d.oy - (sy - d.sy) }));
         break;
       case 'move': {
-        const dx = snap(m.x - d.start.x, !e.altKey);
-        const dy = snap(m.y - d.start.y, !e.altKey);
+        // A grabbed vertex lands exactly on another object's point; otherwise the 0.5 mm grid
+        const to = objSnap(m, e, d.ids, d.base);
+        setSnapMark(to);
+        const dx = to ? to.p.x - d.start.x : snap(m.x - d.start.x, !e.altKey);
+        const dy = to ? to.p.y - d.start.y : snap(m.y - d.start.y, !e.altKey);
         if (!d.moved && Math.hypot(dx, dy) * view.scale < 3) return;
         if (!d.moved) {
           d.moved = true;
@@ -805,16 +851,21 @@ export function Workspace(p: Props) {
       case 'marquee':
         setOverlay({ marquee: { a: d.start, b: m } });
         break;
-      case 'measure':
-        setOverlay({ measure: { a: d.start, b: measureEnd(d.start, m, e.shiftKey) } });
+      case 'measure': {
+        const o = e.shiftKey ? null : objSnap(m, e);
+        setSnapMark(o);
+        setOverlay({ measure: { a: d.start, b: o ? o.p : measureEnd(d.start, m, e.shiftKey) } });
         break;
+      }
       case 'node': {
         if (!d.moved && Math.hypot(m.x - d.start.x, m.y - d.start.y) * view.scale < 2) return;
         if (!d.moved) {
           d.moved = true;
           p.onBeginEdit();
         }
-        const to = { x: snap(m.x, !e.altKey), y: snap(m.y, !e.altKey) };
+        const os = objSnap(m, e, new Set([d.base.id]), d.base === nodeItem ? p.items : p.items);
+        setSnapMark(os);
+        const to = os ? os.p : { x: snap(m.x, !e.altKey), y: snap(m.y, !e.altKey) };
         const moved = moveNode(d.wp, d.ref, to);
         p.onLive((items) => items.map((i) => (i.id === d.base.id ? itemWithPaths(d.base, moved) : i)));
         break;
@@ -834,6 +885,7 @@ export function Workspace(p: Props) {
   const onUp = (e: React.MouseEvent) => {
     const d = drag.current;
     drag.current = null;
+    setSnapMark(null);
     if (!d) return;
     const { sx, sy } = local(e);
     const m = toMM(sx, sy);

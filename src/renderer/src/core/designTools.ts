@@ -212,3 +212,69 @@ export function addTabs(pl: Polyline, count: number, width: number): Polyline[] 
   }
   return pieces;
 }
+
+/**
+ * Round corners (fillet): every corner sharper than `minTurn` degrees gets an arc of radius `r`
+ * tangent to both sides. The radius shrinks where the sides are too short for it (at most half of
+ * each side is used), so neighbouring corners never overlap. Curves made of many short segments
+ * turn by small angles at each vertex and stay as they are.
+ */
+export function filletPaths(paths: Polyline[], r: number, minTurn = 12): Polyline[] {
+  if (!(r > 0)) return paths;
+  return paths.map((pl) => filletPath(pl, r, minTurn));
+}
+
+function filletPath(pl: Polyline, r: number, minTurn: number): Polyline {
+  const closed = isClosed(pl);
+  const pts = closed ? pl.slice(0, -1) : pl.slice();
+  const n = pts.length;
+  if (n < 3) return pl;
+  const out: Pt[] = [];
+  const limit = (Math.PI * (180 - minTurn)) / 180;
+  for (let i = 0; i < n; i++) {
+    const b = pts[i];
+    const endOfOpen = !closed && (i === 0 || i === n - 1);
+    if (endOfOpen) {
+      out.push(b);
+      continue;
+    }
+    const a = pts[(i - 1 + n) % n];
+    const c = pts[(i + 1) % n];
+    const la = Math.hypot(a.x - b.x, a.y - b.y);
+    const lc = Math.hypot(c.x - b.x, c.y - b.y);
+    if (la < 1e-9 || lc < 1e-9) {
+      out.push(b);
+      continue;
+    }
+    const u1 = { x: (a.x - b.x) / la, y: (a.y - b.y) / la };
+    const u2 = { x: (c.x - b.x) / lc, y: (c.y - b.y) / lc };
+    const th = Math.acos(Math.max(-1, Math.min(1, u1.x * u2.x + u1.y * u2.y)));
+    // Nearly straight (or folded back on itself): leave the vertex
+    if (th > limit || th < 1e-3) {
+      out.push(b);
+      continue;
+    }
+    const tanHalf = Math.tan(th / 2);
+    const tDist = Math.min(r / tanHalf, la / 2, lc / 2);
+    const rr = tDist * tanHalf;
+    const p1 = { x: b.x + u1.x * tDist, y: b.y + u1.y * tDist };
+    const p2 = { x: b.x + u2.x * tDist, y: b.y + u2.y * tDist };
+    const bis = { x: u1.x + u2.x, y: u1.y + u2.y };
+    const bl = Math.hypot(bis.x, bis.y) || 1;
+    const dc = rr / Math.sin(th / 2);
+    const ctr = { x: b.x + (bis.x / bl) * dc, y: b.y + (bis.y / bl) * dc };
+    let a0 = Math.atan2(p1.y - ctr.y, p1.x - ctr.x);
+    const a1 = Math.atan2(p2.y - ctr.y, p2.x - ctr.x);
+    let sweep = a1 - a0;
+    while (sweep > Math.PI) sweep -= 2 * Math.PI;
+    while (sweep < -Math.PI) sweep += 2 * Math.PI;
+    const steps = Math.max(2, Math.ceil(Math.abs(sweep) / (Math.PI / 24)));
+    for (let k = 0; k <= steps; k++) {
+      const ang = a0 + (sweep * k) / steps;
+      out.push({ x: ctr.x + rr * Math.cos(ang), y: ctr.y + rr * Math.sin(ang) });
+    }
+    a0 = a1;
+  }
+  if (closed) out.push({ ...out[0] });
+  return out;
+}

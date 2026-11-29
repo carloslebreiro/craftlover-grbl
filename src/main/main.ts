@@ -129,13 +129,14 @@ ipcMain.handle('file:open', async () => {
   );
 });
 
-const TEXT_FILTERS: Record<'gcode' | 'settings', Electron.FileFilter[]> = {
+const TEXT_FILTERS: Record<'gcode' | 'settings' | 'csv', Electron.FileFilter[]> = {
   gcode: [{ name: 'G-code', extensions: ['gcode', 'nc', 'gc', 'ngc', 'txt'] }],
   settings: [{ name: 'GRBL $$', extensions: ['txt', 'nc'] }],
+  csv: [{ name: 'CSV', extensions: ['csv', 'txt', 'tsv'] }],
 };
 
 /** Open a G-code file (to run it) or a GRBL settings backup. Read only, at most 50 MB. */
-ipcMain.handle('file:openText', async (_e, kind: 'gcode' | 'settings') => {
+ipcMain.handle('file:openText', async (_e, kind: 'gcode' | 'settings' | 'csv') => {
   const r = await dialog.showOpenDialog(win!, {
     properties: ['openFile'],
     filters: [...(TEXT_FILTERS[kind] ?? TEXT_FILTERS.gcode), { name: dt().all, extensions: ['*'] }],

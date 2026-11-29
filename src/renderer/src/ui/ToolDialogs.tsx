@@ -24,7 +24,7 @@ export interface CircularSpec {
   rotate: boolean;
 }
 
-function Dialog({ title, children, ok, onOk, onClose }: { title: string; children: React.ReactNode; ok: string; onOk: () => void; onClose: () => void }) {
+export function Dialog({ title, children, ok, onOk, onClose }: { title: string; children: React.ReactNode; ok: string; onOk: () => void; onClose: () => void }) {
   return (
     <div className="modal-bg" onMouseDown={onClose}>
       <div
