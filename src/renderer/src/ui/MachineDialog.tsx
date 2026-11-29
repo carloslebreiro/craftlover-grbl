@@ -2,9 +2,23 @@ import type { MachineProfile } from '../core/types';
 import { t } from '../i18n';
 import { NumField } from './DesignBars';
 import { clampFireMax, FIRE_MAX_RANGE, ScanOffsetTable } from './Panels';
+import { RotarySection } from './LaserTools';
 
 /** Machine profile: bed, controller and safety settings that rarely change. */
-export function MachineDialog({ machine: m, setMachine, onClose }: { machine: MachineProfile; setMachine: (m: MachineProfile) => void; onClose: () => void }) {
+export function MachineDialog({
+  machine: m,
+  setMachine,
+  onClose,
+  send,
+  canMove = false,
+}: {
+  machine: MachineProfile;
+  setMachine: (m: MachineProfile) => void;
+  onClose: () => void;
+  /** Send G-code (rotary test); only while the machine can move */
+  send?: (lines: string[]) => void;
+  canMove?: boolean;
+}) {
   const set = (p: Partial<MachineProfile>) => setMachine({ ...m, ...p });
   return (
     <div className="modal-bg" onMouseDown={onClose}>
@@ -39,6 +53,7 @@ export function MachineDialog({ machine: m, setMachine, onClose }: { machine: Ma
         </div>
         <h4>{t('ms.engraving')}</h4>
         <ScanOffsetTable machine={m} setMachine={setMachine} />
+        <RotarySection machine={m} setMachine={setMachine} send={send} canMove={canMove} />
         <h4 title={t('ms.gcodeTip')}>{t('ms.jobGcode')}</h4>
         <p className="muted small">{t('ms.gcodeTip')}</p>
         <div className="grid2 gcode-boxes">

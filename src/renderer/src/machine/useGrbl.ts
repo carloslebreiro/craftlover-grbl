@@ -67,6 +67,8 @@ declare global {
       listFonts(): Promise<{ name: string; file: string }[]>;
       readFont(file: string): Promise<Uint8Array>;
       setLang(lang: string): Promise<void>;
+      checkUpdate(): Promise<{ current: string; latest: string | null; url: string }>;
+      openUrl(url: string): Promise<void>;
       loadLibrary(): Promise<unknown>;
       saveLibrary(presets: unknown): Promise<void>;
       exportLibrary(text: string): Promise<boolean>;

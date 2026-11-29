@@ -81,6 +81,17 @@ export function useLang(): Lang {
 }
 
 /** Every translation of a key (used to recognise untouched default names). */
+/** The key whose text in the current language is exactly `label` (stable ids for menu commands) */
+let reverse: { lang: string; map: Map<string, Key> } | null = null;
+export function keyForLabel(label: string): Key | undefined {
+  if (reverse?.lang !== lang) {
+    const map = new Map<string, Key>();
+    for (const [k, v] of Object.entries(DICTS[lang] as Record<string, string>)) if (!map.has(v)) map.set(v, k as Key);
+    reverse = { lang, map };
+  }
+  return reverse.map.get(label);
+}
+
 export function allTranslations(key: Key): string[] {
   return Object.values(DICTS).map((d) => (d as Record<string, string>)[key]).filter(Boolean);
 }

@@ -12,7 +12,7 @@ import { layoutLine, placeOnPath, textToPaths, type TextAlign, type TextOnPathOp
 import { parseProject, serializeProject } from '../io/project';
 import { traceBitmap, type TraceOptions } from '../core/trace';
 import { useGrbl, type GrblStatus } from '../machine/useGrbl';
-import { allTranslations, errorText, getLang, LANGS, setLang, t, useLang, type Key, type Lang } from '../i18n';
+import { allTranslations, errorText, getLang, keyForLabel, LANGS, setLang, t, useLang, type Key, type Lang } from '../i18n';
 import { Workspace, type NewItem, type Tool } from './Workspace';
 import { TextDialog } from './TextDialog';
 import { useHistory } from './useHistory';
@@ -32,6 +32,8 @@ import { PALETTE, Palette, PropertyBar, TOOL_LAYERS, ToolBar, type PropertyActio
 import { circularArray, closePaths, filletPaths, gridArray, offsetPaths, removeDuplicates } from '../core/designTools';
 import { FilletDialog, QrDialog, SmallerDialog, TextPathDialog, VarTextDialog, type QrSpec } from './DesignDialogs';
 import { qrPaths } from '../core/qr';
+import { CenterFinderDialog, comboOf, IntervalTestDialog, KeysDialog, PrintCutDialog } from './LaserTools';
+import { buildIntervalTest, rotaryOf, type IntervalTestOptions } from '../core/laserTools';
 import { exportDxf, exportSvg, maskFromShapes } from '../io/exportVec';
 import { rasterize } from '../core/raster';
 import { advanceVars, DEFAULT_VARS, expandVars, hasVars, normalizeVars, type VarState } from '../core/varText';
@@ -338,6 +340,7 @@ export function App() {
   const selSet = new Set(selectedIds);
   const selItems = items.filter((i) => selSet.has(i.id));
   const selected = selItems.length === 1 ? selItems[0] : null;
+  const itemCenter = (i: Item): Pt => ({ x: i.x + i.w / 2, y: i.y + i.h / 2 });
   /** Selected objects that may be changed (locked ones stay where they are) */
   const editSet = new Set(selItems.filter((i) => !i.locked).map((i) => i.id));
   const [toolDlg, setToolDlg] = useState<'offset' | 'grid' | 'circ' | 'close' | null>(null);
@@ -346,6 +349,10 @@ export function App() {
   /** Text on path: the text object and the path it follows, as they were when the dialog opened */
   const [textPath, setTextPath] = useState<{ text: Item; path: Item; applied: boolean } | null>(null);
   const [snapObjects, setSnapObjects] = useStored('snapObjects', true);
+  const [wireframe, setWireframe] = useStored('wireframe', false);
+  /** Custom keyboard shortcuts: menu command (its text key) → key combination */
+  const [shortcuts, setShortcuts] = useStored<Record<string, string>>('shortcuts', {});
+  const [laserDlg, setLaserDlg] = useState<'center' | 'printcut' | 'interval' | 'keys' | null>(null);
   /** Default cut settings per colour: new layers of that colour start with them */
   const [colorDefaults, setColorDefaults] = useStored<Record<string, MaterialPreset>>('colorDefaults', {});
   const withColorDefault = (l: Layer, keepMode: boolean): Layer => {
@@ -968,6 +975,47 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [varsKey]);
 
+  // ---------- Phase 9: laser tools ----------
+  function createIntervalTest(o: IntervalTestOptions) {
+    const cellsColor = freeColor(layers);
+    const labelsColor = freeColor([...layers, { color: cellsColor } as Layer]);
+    const r = buildIntervalTest(o, { cells: t('it.cellsLayer'), labels: t('it.labelsLayer'), cell: (iv) => t('it.cellName', { iv }) }, { cells: cellsColor, labels: labelsColor });
+    hist.commit((d) => ({ items: [...d.items, ...r.items], layers: [...r.layers, ...d.layers] }));
+    setSelectedIds(r.items.map((i) => i.id));
+    setLaserDlg(null);
+  }
+  /** Print & Cut: turn and move the whole design so the marks sit where the laser found them */
+  function applyPrintCut(fit: { angle: number; dx: number; dy: number; scale: number }, d1: Pt) {
+    const all = new Set(items.filter((i) => !i.locked).map((i) => i.id));
+    setItems((a) => moveItems(rotateItems(a, all, fit.angle, d1), all, fit.dx, fit.dy));
+    setLaserDlg(null);
+    g.push(t('pc.applied', { a: fit.angle.toFixed(2), dx: fit.dx.toFixed(2), dy: fit.dy.toFixed(2) }));
+  }
+  async function checkUpdate() {
+    try {
+      const r = await window.laser.checkUpdate();
+      if (!r.latest) return alert(t('upd.none', { v: r.current }));
+      const newer = r.latest.split('.').map(Number).reduce((c, n, i) => c || Math.sign(n - (Number(r.current.split('.')[i]) || 0)), 0) > 0;
+      if (!newer) return alert(t('upd.latest', { v: r.current }));
+      if (confirm(t('upd.available', { v: r.latest, cur: r.current }))) window.laser.openUrl(r.url);
+    } catch (e) {
+      alert(t('upd.failed', { msg: errorText(e) }));
+    }
+  }
+  /** Every menu command that has a stable text key, for custom shortcuts */
+  const menuCommands = () => {
+    const out = new Map<string, { key: string; label: string; item: MenuItem }>();
+    const walk = (list: MenuItem[]) =>
+      list.forEach((m) => {
+        if (m.sub) walk(m.sub);
+        if (!m.label || !m.action) return;
+        const key = keyForLabel(m.label);
+        if (key && !out.has(key)) out.set(key, { key, label: m.label, item: m });
+      });
+    menus.forEach((m) => walk(m.items()));
+    return [...out.values()];
+  };
+
   // ---------- Phase 8: images and export ----------
   function saveColorDefault(l: Layer) {
     const key = l.color.toLowerCase();
@@ -1225,6 +1273,17 @@ export function App() {
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
+      // Custom shortcuts go first
+      const combo = comboOf(e);
+      const bound = combo ? Object.keys(shortcuts).find((key) => shortcuts[key] === combo) : undefined;
+      if (bound) {
+        const cmd = menuCommands().find((c) => c.key === bound);
+        if (cmd) {
+          e.preventDefault();
+          if (!cmd.item.disabled) cmd.item.action!();
+          return;
+        }
+      }
       // Ctrl+Shift+1…9: run a macro
       const dm = e.ctrlKey && e.shiftKey && !e.altKey ? e.code.match(/^(?:Digit|Numpad)([1-9])$/) : null;
       if (dm) {
@@ -1406,6 +1465,12 @@ export function App() {
         return c.toDataURL('image/png');
       }
       if (cmd === 'cutDlg') setCutDlg(r[0]);
+      if (cmd === 'laserDlg') setLaserDlg(r[0]);
+      if (cmd === 'machineDlg') setMachineOpen(true);
+      if (cmd === 'wire') setWireframe(!!r[0]);
+      if (cmd === 'keys') setShortcuts(r[0]);
+      if (cmd === 'scrollEl') document.querySelector(r[0])?.scrollTo(0, 1e6);
+      if (cmd === 'interval') createIntervalTest({ ...(await import('../core/laserTools')).DEFAULT_INTERVAL_TEST, ...(r[0] ?? {}) });
     }
     if (name === 'p6') {
       // Phase 6 dialogs: ['p6', 'opt' | 'macro' | 'gs' | 'check' | 'ov', data?]
@@ -1719,6 +1784,7 @@ export function App() {
         { sep: true },
         { label: t('menu.library'), action: () => setLibDlg({}) },
         { label: t('menu.testGrid'), action: () => setTestOpen(true) },
+        { label: t('it.title'), action: () => setLaserDlg('interval') },
       ],
     },
     {
@@ -1828,6 +1894,7 @@ export function App() {
         { label: t('zoom.objects'), shortcut: 'F', action: () => zoom('objects') },
         { sep: true },
         { label: t('snap.objects'), checked: snapObjects, action: () => setSnapObjects(!snapObjects) },
+        { label: t('view.wireframe'), checked: wireframe, action: () => setWireframe(!wireframe) },
         { sep: true },
         { label: t('side.layers'), checked: topTab === 'layers', action: () => setTopTab('layers') },
         { label: t('side.object'), checked: topTab === 'object', action: () => setTopTab('object') },
@@ -1861,12 +1928,17 @@ export function App() {
         { label: t('opt.menu'), action: () => setOptOpen(true) },
         { label: t('gs.menu'), action: () => setGsOpen(true) },
         { label: t('ms.open'), action: () => setMachineOpen(true) },
+        { sep: true },
+        { label: t('cf.title'), action: () => setLaserDlg('center') },
+        { label: t('pc.title'), action: () => setLaserDlg('printcut') },
       ],
     },
     {
       label: t('menu.help'),
       items: () => [
         { label: t('keys.title'), shortcut: 'F1', action: () => setKeysOpen(true) },
+        { label: t('keys.custom'), action: () => setLaserDlg('keys') },
+        { label: t('upd.check'), action: checkUpdate },
         { label: t('menu.about'), action: () => alert(`${t('app.name')}\n${t('menu.aboutText')}`) },
       ],
     },
@@ -1985,6 +2057,9 @@ export function App() {
     },
   ];
 
+  const customRows = Object.entries(shortcuts).map(([key, combo]) => [combo, t(key as Key)] as [string, string]);
+  if (customRows.length) shortcutGroups.push({ title: t('keys.customGroup'), rows: customRows });
+
   const selB = hasSel ? selBounds(selItems) : null;
 
   return (
@@ -2101,6 +2176,7 @@ export function App() {
             polygonSides={sides}
             polygonStar={star ? 0.5 : undefined}
             snapObjects={snapObjects}
+            wireframe={wireframe}
             activeLayer={activeLayer}
             onSelect={setSelectedIds}
             onBeginEdit={hist.checkpoint}
@@ -2272,7 +2348,26 @@ export function App() {
           onCancel={() => (askRun.resolve(false), setAskRun(null))}
         />
       )}
-      {machineOpen && <MachineDialog machine={machine} setMachine={setMachine} onClose={() => setMachineOpen(false)} />}
+      {machineOpen && <MachineDialog machine={machine} setMachine={setMachine} onClose={() => setMachineOpen(false)} send={(l) => g.send(l)} canMove={canMove} />}
+      {laserDlg === 'center' && (
+        <CenterFinderDialog
+          laserPos={g.connected ? g.status.wpos : null}
+          goTo={(p) => goTo(+p.x.toFixed(2), +p.y.toFixed(2))}
+          setOrigin={(p) => (setUserOrigin({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) }), setOriginMode('user'), g.push(t('cf.originSet', { x: p.x.toFixed(2), y: p.y.toFixed(2) })))}
+          onClose={() => setLaserDlg(null)}
+        />
+      )}
+      {laserDlg === 'printcut' && (
+        <PrintCutDialog
+          marks={selItems.length === 2 ? [itemCenter(selItems[0]), itemCenter(selItems[1])] : null}
+          laserPos={g.connected ? g.status.wpos : null}
+          goTo={(p) => goTo(+p.x.toFixed(2), +p.y.toFixed(2))}
+          apply={applyPrintCut}
+          onClose={() => setLaserDlg(null)}
+        />
+      )}
+      {laserDlg === 'interval' && <IntervalTestDialog onCreate={createIntervalTest} onClose={() => setLaserDlg(null)} />}
+      {laserDlg === 'keys' && <KeysDialog commands={menuCommands()} bindings={shortcuts} setBindings={setShortcuts} onClose={() => setLaserDlg(null)} />}
       {keysOpen && <ShortcutsDialog groups={shortcutGroups} onClose={() => setKeysOpen(false)} />}
       {toolDlg === 'offset' && <OffsetDialog onOk={offsetSelected} onClose={() => setToolDlg(null)} />}
       {toolDlg === 'grid' && selB && <GridArrayDialog size={{ w: selB.maxX - selB.minX, h: selB.maxY - selB.minY }} onOk={gridArraySelected} onClose={() => setToolDlg(null)} />}
@@ -2376,6 +2471,11 @@ export function App() {
           <span className={`dot ${g.connected ? 'on' : ''}`} /> {g.connected ? g.status.state : t('status.disconnected')}
           {g.connected && ` · X ${g.status.wpos.x.toFixed(2)}  Y ${g.status.wpos.y.toFixed(2)}`}
         </span>
+        {rotaryOf(machine).enabled && (
+          <span className="rotary-badge" title={t('rot.badgeTip')}>
+            ⟳ {t('rot.badge')}
+          </span>
+        )}
         {g.connected && <AirBadge air={g.status.air} />}
         <span className="muted">{g.version}</span>
       </footer>

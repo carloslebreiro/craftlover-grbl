@@ -1,4 +1,5 @@
 import type { OptimizeOptions } from './optimize';
+import type { RotarySettings } from './laserTools';
 /** All coordinates are in mm. Y points up (origin at the machine's front-left corner, like GRBL). */
 export interface Pt {
   x: number;
@@ -165,6 +166,8 @@ export interface Item {
 }
 
 export interface LayerOverride {
+  /** Line interval (mm) for this object (line-interval test cells) */
+  lineInterval?: number;
   speed?: number;
   power?: number;
   passes?: number;
@@ -206,6 +209,8 @@ export interface MachineProfile {
   endGcode?: string;
   /** Things to check before a job starts; every item must be ticked (empty = no checklist) */
   checklist?: string[];
+  /** Rotary attachment on the Y axis (cups, bottles) */
+  rotary?: RotarySettings;
 }
 
 /** absolute: design coordinates = work coordinates; current: anchored at the head; user: anchored at a saved point */

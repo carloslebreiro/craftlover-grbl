@@ -1,6 +1,7 @@
 import type { Bounds, Item, JobOptions, Layer, MachineProfile, Polyline, Pt } from './types';
 import { anchorPoint, copyOffsets, isEmpty, itemsBounds, placedPaths } from './geometry';
 import { DEFAULT_OPTIMIZE, orderCutPaths, userLines } from './optimize';
+import { rotaryScale, scaleY } from './laserTools';
 import { rasterize, type Raster } from './raster';
 import { kerfOffset } from './kerf';
 import { scanOffsetFor } from './scanOffset';
@@ -334,7 +335,10 @@ export function generateJob(
   const endUser = userLines(m.endGcode);
   if (endUser.length) out.push('; End G-code (machine settings)', ...endUser);
   out.push('M2');
-  return { lines: out, bounds: jobBounds(items, opt), motion: gcodeBounds(out), seconds, preview: { cut, travel } };
+  // Rotary: Y turns the object, so every Y distance is scaled from surface mm to Y-axis mm
+  const k = rotaryScale(m.rotary);
+  const lines = k ? scaleY(out, k, startPos.y) : out;
+  return { lines, bounds: jobBounds(items, opt), motion: gcodeBounds(lines), seconds, preview: { cut, travel } };
 }
 
 /** All vector objects (and their copies) merged into one object, so a fill scans them line by line together */
@@ -400,7 +404,8 @@ export function frameGcode(items: Item[], m: MachineProfile, opt: JobOptions, hu
   pts.slice(1).forEach((p, i) => lines.push(`G1 X${f(p.x)} Y${f(p.y)}${i === 0 ? ` F${m.frameSpeed}` : ''}`));
   lines.push('M5 S0');
   if (back) lines.push(`G0 X${f(back.x)} Y${f(back.y)}`);
-  return lines;
+  const k = rotaryScale(m.rotary);
+  return k ? scaleY(lines, k, startPoint(opt).y) : lines;
 }
 
 /** Convex hull (counter-clockwise, no repeated end point) of everything the job marks, placed like the job. */

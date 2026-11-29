@@ -257,3 +257,14 @@ kbd { background: #16181c; border: 1px solid var(--line); border-bottom-width: 2
 .sub-row button.tiny { float: none; }
 .modal.cut-settings { max-height: 94vh; }
 .cut-settings-form { overflow-y: auto; }
+/* Phase 9: laser tools */
+.cf-row { gap: 6px; align-items: center; }
+.cf-row input.num { width: 70px; }
+.cf-result { font-variant-numeric: tabular-nums; padding: 6px 8px; background: rgba(47,124,246,.1); border-radius: 4px; }
+.rotary-badge { color: #f0a030; white-space: nowrap; }
+.modal.keys-dialog { width: min(560px, 94vw); max-height: 88vh; }
+.keys-list { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; min-height: 120px; }
+.keys-row { display: grid; grid-template-columns: 1fr 150px auto; gap: 6px; align-items: center; padding: 2px 0; border-bottom: 1px solid #2c3038; }
+.keys-row button.tiny { float: none; }
+.keys-input { font: 12px Consolas, monospace; text-align: center; cursor: pointer; }
+.keys-input:focus { outline: 2px solid #2f7cf6; }

@@ -25,6 +25,8 @@ interface Props {
   polygonStar?: number;
   /** Snap to object vertices, midpoints, centres and crossings (Alt switches it off while held) */
   snapObjects?: boolean;
+  /** Wireframe: outlines only (no fill tint, images as frames) — easier to see dense designs */
+  wireframe?: boolean;
   activeLayer: Layer | undefined;
   onSelect: (ids: string[]) => void;
   /** Record an undo step before a drag starts */
@@ -277,7 +279,18 @@ export function Workspace(p: Props) {
       ctx.globalAlpha = layer && !layer.enabled && !layer.toolLayer ? 0.25 : 1;
       if (layer?.toolLayer) ctx.setLineDash([6, 4]);
       for (const o of copyOffsets(it)) {
-        if (it.kind === 'bitmap' && it.bitmap) {
+        if (it.kind === 'bitmap' && it.bitmap && p.wireframe) {
+          const [x, y] = toS(o.x, o.y + it.h);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, y, it.w * view.scale, it.h * view.scale);
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + it.w * view.scale, y + it.h * view.scale);
+          ctx.moveTo(x + it.w * view.scale, y);
+          ctx.lineTo(x, y + it.h * view.scale);
+          ctx.stroke();
+        } else if (it.kind === 'bitmap' && it.bitmap) {
           const im = getImg(it.bitmap.url, () => setTick((t) => t + 1));
           const [x, y] = toS(o.x, o.y + it.h);
           if (im.complete) {
@@ -302,10 +315,10 @@ export function Workspace(p: Props) {
           }
         } else {
           ctx.strokeStyle = color;
-          ctx.lineWidth = 1.2;
+          ctx.lineWidth = p.wireframe ? 0.8 : 1.2;
           ctx.beginPath();
           placedPaths(it, o).forEach(line);
-          if (layer?.mode === 'fill' && !layer.toolLayer) {
+          if (layer?.mode === 'fill' && !layer.toolLayer && !p.wireframe) {
             ctx.fillStyle = color + '55';
             ctx.fill('evenodd');
           }
@@ -581,7 +594,7 @@ export function Workspace(p: Props) {
       ctx.stroke();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.items, p.layers, p.selectedIds, p.preview, p.jobFrame, p.laserPos, p.userOrigin, p.bedW, p.bedH, view, size, tick, overlay, pen, cursor && p.tool === 'line' ? cursor : null, p.tool, node, snapMark]);
+  }, [p.items, p.layers, p.selectedIds, p.preview, p.jobFrame, p.laserPos, p.userOrigin, p.bedW, p.bedH, view, size, tick, overlay, pen, cursor && p.tool === 'line' ? cursor : null, p.tool, node, snapMark, p.wireframe]);
 
   // ---------- Mouse ----------
   const local = (e: React.MouseEvent) => {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu, net, shell } from 'electron';
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { GrblConnection } from './grbl';
@@ -163,6 +163,21 @@ ipcMain.handle('file:saveText', async (_e, defaultName: string, text: string, ki
   if (r.canceled || !r.filePath) return false;
   await writeFile(r.filePath, text, 'utf8');
   return true;
+});
+
+// ---------- Updates: ask GitHub for the latest published release (only when the user asks) ----------
+const REPO = 'craft-lover-lab/craftlover-grbl';
+ipcMain.handle('app:checkUpdate', async () => {
+  const current = app.getVersion();
+  const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'User-Agent': 'CraftLover-GRBL', Accept: 'application/vnd.github+json' } });
+  if (r.status === 404) return { current, latest: null, url: `https://github.com/${REPO}/releases` };
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const d = (await r.json()) as { tag_name?: string; html_url?: string };
+  return { current, latest: (d.tag_name ?? '').replace(/^v/i, ''), url: d.html_url ?? `https://github.com/${REPO}/releases` };
+});
+/** Open a link in the user's browser — only the project's own GitHub pages */
+ipcMain.handle('app:openUrl', (_e, url: string) => {
+  if (typeof url === 'string' && url.startsWith(`https://github.com/${REPO}`)) return shell.openExternal(url);
 });
 
 /** Save binary data (a processed image) via a Save dialog */
