@@ -122,3 +122,74 @@ button.firing { background: var(--stop); border-color: var(--stop); color: #fff;
 .air-badge.on { background: #1d5fa8; color: #fff; animation: air-pulse 1.6s ease-in-out infinite; }
 @keyframes air-pulse { 50% { background: #2f7cf6; } }
 .return-offer { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px dashed #f08a24; border-radius: 6px; }
+
+/* ---------- Phase 1 layout: menu bar, menus, tabbed side column, layer table, status bar ---------- */
+.menubar { display: flex; align-items: center; gap: 0; padding: 0 6px; height: 28px; background: #1f2228; border-bottom: 1px solid var(--line); flex: none; }
+.menubar > button { background: none; border: none; border-radius: 4px; padding: 3px 10px; color: var(--text); }
+.menubar > button:hover, .menubar > button.open { background: #343842; }
+.menubar .brand { color: var(--muted); font-size: 12px; margin-right: 8px; }
+.menubar select.lang { width: auto; padding: 2px 6px; font-size: 12px; }
+.popup-menu { position: fixed; z-index: 50; min-width: 220px; background: #262a31; border: 1px solid #3d424d; border-radius: 6px; padding: 4px 0; box-shadow: 0 8px 24px rgba(0,0,0,.45); user-select: none; }
+.popup-menu.sub { position: absolute; left: 100%; top: -5px; }
+.menu-item { position: relative; display: flex; align-items: center; gap: 6px; padding: 5px 12px 5px 6px; cursor: default; white-space: nowrap; }
+.menu-item:hover:not(.disabled), .menu-item.open { background: var(--accent); color: #fff; }
+.menu-item.disabled { color: #6b7280; }
+.menu-check { width: 16px; text-align: center; flex: none; }
+.menu-label { flex: 1; }
+.menu-key { color: var(--muted); font-size: 11.5px; margin-left: 24px; }
+.menu-item:hover:not(.disabled) .menu-key { color: #dbe7ff; }
+.menu-sep { height: 1px; background: #3d424d; margin: 4px 0; }
+
+.side { width: 360px; display: flex; flex-direction: column; overflow: hidden; }
+.side-top { min-height: 0; display: flex; flex-direction: column; }
+.side-bottom { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.side-split { height: 5px; flex: none; cursor: row-resize; background: var(--line); }
+.side-split:hover { background: var(--accent); }
+.tab-area { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tab-bar { display: flex; gap: 2px; padding: 4px 6px 0; background: #1f2228; border-bottom: 1px solid var(--line); flex: none; }
+.tab-bar button { border-radius: 5px 5px 0 0; border-bottom: none; background: #262a31; padding: 4px 12px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; }
+.tab-bar button.sel { background: var(--panel); color: var(--text); border-color: var(--line); box-shadow: inset 0 2px 0 var(--accent); }
+.tab-body { flex: 1; min-height: 0; overflow-y: auto; }
+.tab-count { background: var(--accent); color: #fff; border-radius: 8px; padding: 0 6px; font-size: 11px; }
+.console-panel .console { height: auto; min-height: 120px; flex: 1; }
+.console-panel { height: 100%; }
+
+.layers-table { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.layers-tools button { padding: 2px 8px; }
+.layers-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.layers-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 3px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; font-size: 11px; }
+.layers-table td { padding: 3px 4px; border-bottom: 1px solid #2c3038; white-space: nowrap; }
+.layers-table tr { cursor: default; }
+.layers-table tbody tr:hover td { background: #2a2e36; }
+.layers-table tr.cur td { background: #24344f; }
+.layers-table tr.off td { opacity: .5; }
+.layers-table tr.drop td { box-shadow: inset 0 2px 0 var(--accent); }
+.layers-table td.order { color: var(--muted); width: 18px; text-align: center; }
+.layers-table td.name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.layers-table td.sp { color: #c4cad4; font-variant-numeric: tabular-nums; }
+.layers-table select.mode { width: auto; padding: 1px 2px; font-size: 11.5px; }
+.layers-table button.eye { padding: 0 4px; font-size: 12px; border: none; background: none; }
+.layers-table button.eye.off { color: var(--muted); }
+.layer-quick { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.layer-quick .nm, .layers-table .nm { overflow: hidden; text-overflow: ellipsis; }
+.layer-quick .grid4 input { width: 100%; }
+
+.modal.cut-settings { width: min(720px, 94vw); }
+.cut-settings-body { display: flex; gap: 12px; min-height: 300px; }
+.cut-settings-list { width: 180px; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; max-height: 60vh; }
+.cut-settings-list button { text-align: left; display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; }
+.cut-settings-form { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.modal.machine-dialog { width: 460px; max-height: 90vh; overflow-y: auto; }
+.modal h4 { margin: 4px 0 0; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.shortcut-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 20px; overflow-y: auto; }
+.shortcut-grid table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.shortcut-grid td { padding: 3px 4px; border-bottom: 1px solid #2c3038; vertical-align: top; }
+.shortcut-grid td:first-child { width: 48%; }
+.shortcut-grid kbd { white-space: normal; display: inline-block; }
+kbd { background: #16181c; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 11.5px Consolas, monospace; color: var(--text); }
+
+.status .st-cursor { font: 12px Consolas, monospace; min-width: 170px; color: #c4cad4; white-space: nowrap; }
+.status .st-cursor b { color: var(--text); font-weight: 600; }
+.status .st-sel { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.status .st-machine { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ws-coords .tiny { min-width: 24px; }

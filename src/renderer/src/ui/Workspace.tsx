@@ -34,6 +34,10 @@ interface Props {
   laserPos: Pt | null;
   jobFrame: Bounds | null;
   preview: { cut: Polyline[]; travel: Polyline[] } | null;
+  /** Right-click without dragging: open the context menu (the object under the cursor, if any, is selected first) */
+  onContextMenu?: (x: number, y: number, hitId: string | null) => void;
+  /** Cursor position on the bed (null when outside) and what the current tool is drawing */
+  onCursor?: (pt: Pt | null, info?: string) => void;
 }
 
 const imgCache = new Map<string, HTMLImageElement>();
@@ -52,7 +56,7 @@ type Handle = 'tl' | 't' | 'tr' | 'r' | 'br' | 'b' | 'bl' | 'l';
 const HANDLES: Handle[] = ['tl', 't', 'tr', 'r', 'br', 'b', 'bl', 'l'];
 
 type Drag =
-  | { kind: 'pan'; sx: number; sy: number; ox: number; oy: number }
+  | { kind: 'pan'; sx: number; sy: number; ox: number; oy: number; right?: boolean; moved?: boolean }
   | { kind: 'move'; base: Item[]; ids: Set<string>; start: Pt; moved: boolean }
   | { kind: 'scale'; base: Item[]; ids: Set<string>; b: Bounds; h: Handle }
   | { kind: 'rotate'; ids: Set<string>; c: Pt; a0: number }
@@ -88,6 +92,8 @@ export function Workspace(p: Props) {
   const userMoved = useRef(false);
 
   const selSet = new Set(p.selectedIds);
+  const hiddenLayers = new Set(p.layers.filter((l) => l.hidden).map((l) => l.id));
+  const shown = (it: Item) => !hiddenLayers.has(it.layerId);
   const selItems = p.items.filter((i) => selSet.has(i.id));
   const sb = selItems.length ? selBounds(selItems) : null;
   // Node editing: the one selected vector object and its selected node
@@ -226,6 +232,7 @@ export function Workspace(p: Props) {
     // Objects
     const layerOf = (id: string) => p.layers.find((l) => l.id === id);
     for (const it of p.items) {
+      if (!shown(it)) continue;
       const layer = layerOf(it.layerId);
       const color = layer?.color ?? '#000';
       ctx.globalAlpha = layer && !layer.enabled ? 0.25 : 1;
@@ -440,6 +447,7 @@ export function Workspace(p: Props) {
   const topHit = (m: Pt) => {
     for (let i = p.items.length - 1; i >= 0; i--) {
       const it = p.items[i];
+      if (!shown(it)) continue;
       const filled = p.layers.find((l) => l.id === it.layerId)?.mode === 'fill';
       if (hitItem(it, m, tolMM(), filled)) return it;
     }
@@ -473,7 +481,7 @@ export function Workspace(p: Props) {
     const { sx, sy } = local(e);
     const m = toMM(sx, sy);
     if (e.button === 1 || e.button === 2 || space) {
-      drag.current = { kind: 'pan', sx, sy, ox: view.ox, oy: view.oy };
+      drag.current = { kind: 'pan', sx, sy, ox: view.ox, oy: view.oy, right: e.button === 2 && !space, moved: false };
       return;
     }
     if (e.button !== 0) return;
@@ -574,11 +582,31 @@ export function Workspace(p: Props) {
   const onMove = (e: React.MouseEvent) => {
     const { sx, sy } = local(e);
     const m = toMM(sx, sy);
-    setCursor(p.tool === 'line' && pen.length ? drawPt(m, e, pen[pen.length - 1]) : m);
+    const cpt = p.tool === 'line' && pen.length ? drawPt(m, e, pen[pen.length - 1]) : m;
+    setCursor(cpt);
     const d = drag.current;
+    if (p.onCursor) {
+      let info: string | undefined;
+      if (p.tool === 'line' && pen.length) {
+        const a = pen[pen.length - 1];
+        const len = Math.hypot(cpt.x - a.x, cpt.y - a.y);
+        const ang = (Math.atan2(cpt.y - a.y, cpt.x - a.x) * 180) / Math.PI;
+        info = t('st.segment', { len: len.toFixed(2), ang: ang.toFixed(1) });
+      } else if (d?.kind === 'draw') {
+        const q = drawPt(m, e);
+        const poly = p.tool === 'polygon';
+        const box = shapeBox(d.start, q, e.shiftKey || poly, poly || e.ctrlKey);
+        info = t('st.size', { w: box.w.toFixed(2), h: box.h.toFixed(2) });
+      } else if (d?.kind === 'rotate' && overlay.rotate) {
+        info = t('st.angle', { a: overlay.rotate.angle.toFixed(1) });
+      }
+      p.onCursor(cpt, info);
+    }
     if (!d) return;
     switch (d.kind) {
       case 'pan':
+        if (!d.moved && Math.hypot(sx - d.sx, sy - d.sy) < 4) return;
+        d.moved = true;
         userMoved.current = true;
         setView((v) => ({ ...v, ox: d.ox + (sx - d.sx), oy: d.oy - (sy - d.sy) }));
         break;
@@ -648,6 +676,12 @@ export function Workspace(p: Props) {
     if (!d) return;
     const { sx, sy } = local(e);
     const m = toMM(sx, sy);
+    if (d.kind === 'pan' && d.right && !d.moved) {
+      const hit = p.tool === 'select' ? topHit(m) : null;
+      if (hit && !selSet.has(hit.id)) p.onSelect([hit.id]);
+      p.onContextMenu?.(e.clientX, e.clientY, hit?.id ?? null);
+      return;
+    }
     if (d.kind === 'rotate') {
       const ang = overlay.rotate?.angle ?? 0;
       setOverlay({});
@@ -661,6 +695,7 @@ export function Workspace(p: Props) {
       }
       const crossing = m.x < d.start.x;
       const hits = p.items
+        .filter(shown)
         .filter((it) =>
           crossing ? itemTouchesRect(it, r) : it.x >= r.minX && it.x + it.w <= r.maxX && it.y >= r.minY && it.y + it.h <= r.maxY,
         )
@@ -705,6 +740,37 @@ export function Workspace(p: Props) {
     const s = Math.min((size.w - 60) / p.bedW, (size.h - 60) / p.bedH);
     setView({ scale: s, ox: (size.w - p.bedW * s) / 2, oy: (size.h - p.bedH * s) / 2 });
   };
+  /** Zoom about the centre of the view */
+  const zoomBy = (k: number) => {
+    userMoved.current = true;
+    const m = toMM(size.w / 2, size.h / 2);
+    const scale = Math.min(80, Math.max(0.3, view.scale * k));
+    setView({ scale, ox: size.w / 2 - m.x * scale, oy: size.h / 2 - m.y * scale });
+  };
+  /** Fit the selection (or every object when nothing is selected) */
+  const fitObjects = () => {
+    const its = selItems.length ? selItems : p.items.filter(shown);
+    if (!its.length) return fit();
+    const b = selBounds(its);
+    const w = Math.max(1, b.maxX - b.minX);
+    const h = Math.max(1, b.maxY - b.minY);
+    const scale = Math.min(80, Math.max(0.3, Math.min((size.w - 80) / w, (size.h - 80) / h)));
+    userMoved.current = true;
+    setView({ scale, ox: size.w / 2 - ((b.minX + b.maxX) / 2) * scale, oy: size.h / 2 - ((b.minY + b.maxY) / 2) * scale });
+  };
+  const zoomRef = useRef({ fit, zoomBy, fitObjects });
+  zoomRef.current = { fit, zoomBy, fitObjects };
+  useEffect(() => {
+    const on = (e: Event) => {
+      const k = (e as CustomEvent<string>).detail;
+      if (k === 'in') zoomRef.current.zoomBy(1.25);
+      else if (k === 'out') zoomRef.current.zoomBy(1 / 1.25);
+      else if (k === 'objects') zoomRef.current.fitObjects();
+      else zoomRef.current.fit();
+    };
+    window.addEventListener('ws-zoom', on);
+    return () => window.removeEventListener('ws-zoom', on);
+  }, []);
 
   // Test hook: convert mm to screen coordinates for simulated mouse input
   (window as any).__wsClient = (x: number, y: number) => {
@@ -735,13 +801,16 @@ export function Workspace(p: Props) {
         onMouseLeave={(e) => {
           if (drag.current) onUp(e);
           setCursor(null);
+          p.onCursor?.(null);
         }}
         onWheel={onWheel}
         onContextMenu={(e) => e.preventDefault()}
       />
       <div className="ws-hint">{t(hintKey[p.tool])}</div>
       <div className="ws-coords">
-        {cursor ? `X ${cursor.x.toFixed(2)}  Y ${cursor.y.toFixed(2)} mm` : ''}
+        <button className="tiny" onClick={() => zoomBy(1 / 1.25)} title={t('zoom.out')}>−</button>
+        <button className="tiny" onClick={() => zoomBy(1.25)} title={t('zoom.in')}>+</button>
+        <button className="tiny" onClick={fitObjects} title={t('zoom.objects')}>⬚</button>
         <button className="tiny" onClick={fit} title={t('ws.fitTip')}>⤢ {t('ws.fit')}</button>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron';
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { GrblConnection } from './grbl';
@@ -41,6 +41,9 @@ function createWindow() {
     },
   });
   win.setMenuBarVisibility(false);
+  // The app draws its own menu bar. Electron's default menu would take Ctrl+R (reload),
+  // Ctrl+Shift+I (dev tools) and the zoom keys away from the app's shortcuts: keep only F12.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Dev', submenu: [{ role: 'toggleDevTools', accelerator: 'F12' }] }]));
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) win.loadURL(devUrl);
   // LASER_CONFIRM=1 (snapshot tests only): answer every confirm() dialog with "yes"

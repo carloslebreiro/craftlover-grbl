@@ -28,7 +28,10 @@ import { nest, type NestResult } from '../core/nest';
 import { NestDialog } from './NestDialog';
 import { PALETTE, Palette, PropertyBar, ToolBar, type PropertyActions } from './DesignBars';
 import { clampFireMax } from './Panels';
-import { AirBadge, ConnectionPanel, ItemPanel, JobPanel, JogPanel, LayersPanel } from './Panels';
+import { AirBadge, ConnectionPanel, ConsolePanel, ItemPanel, JobPanel, JogPanel } from './Panels';
+import { CutSettingsDialog, LayersTable } from './LayersTable';
+import { MachineDialog, ShortcutsDialog } from './MachineDialog';
+import { MenuBar, PopupMenu, TabArea, type MenuItem } from './Menus';
 import { alignItems, cloneItems, distributeItems, flipItems, moveItems, rotateItems, scaleItems, selBounds } from './designOps';
 
 const DEFAULT_MACHINE: MachineProfile = {
@@ -114,6 +117,55 @@ function load<T>(k: string, d: T): T {
   }
 }
 
+/** Cursor position for the status bar, outside React state so moving the mouse does not re-render the app. */
+const cursorBus = {
+  pt: null as Pt | null,
+  info: undefined as string | undefined,
+  subs: new Set<() => void>(),
+  set(pt: Pt | null, info?: string) {
+    this.pt = pt;
+    this.info = info;
+    this.subs.forEach((f) => f());
+  },
+};
+function CursorReadout() {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const f = () => tick((n) => n + 1);
+    cursorBus.subs.add(f);
+    return () => void cursorBus.subs.delete(f);
+  }, []);
+  const p = cursorBus.pt;
+  return (
+    <span className="st-cursor" title={t('st.cursorTip')}>
+      {p ? `X ${p.x.toFixed(2)}  Y ${p.y.toFixed(2)}` : 'X —  Y —'}
+      {cursorBus.info && <b> · {cursorBus.info}</b>}
+    </span>
+  );
+}
+
+/** Side-column tab, remembered between sessions */
+function useStoredTab(key: string, first: string): [string, (v: string) => void] {
+  const [v, setV] = useState(() => {
+    try {
+      return localStorage.getItem(key) ?? first;
+    } catch {
+      return first;
+    }
+  });
+  return [
+    v,
+    (x: string) => {
+      setV(x);
+      try {
+        localStorage.setItem(key, x);
+      } catch {
+        /* ignore */
+      }
+    },
+  ];
+}
+
 const fmtTime = (s: number) => {
   const m = Math.floor(s / 60);
   return m >= 60 ? t('time.hm', { h: Math.floor(m / 60), m: m % 60 }) : t('time.ms', { m, s: Math.round(s % 60) });
@@ -146,6 +198,37 @@ export function App() {
   const [originMode, setOriginMode] = useState<OriginMode>('absolute');
   const [anchor, setAnchor] = useState<Anchor>('bl');
   const [showPreview, setShowPreview] = useState(false);
+  // Phase-1 layout: side column tabs, dialogs, context menu
+  const [topTab, setTopTab] = useStoredTab('tab.top', 'layers');
+  const [bottomTab, setBottomTab] = useStoredTab('tab.bottom', 'laser');
+  const [cutDlg, setCutDlg] = useState<string | null>(null);
+  const [machineOpen, setMachineOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  const sideRef = useRef<HTMLElement>(null);
+  const [split, setSplit] = useState(() => {
+    const v = Number(localStorage.getItem('sideSplit'));
+    return v >= 0.2 && v <= 0.85 ? v : 0.58;
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('sideSplit', String(split));
+    } catch {
+      /* ignore */
+    }
+  }, [split]);
+  /** Drag the bar between the two side areas */
+  const startSplit = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const r = sideRef.current!.getBoundingClientRect();
+    const mv = (ev: MouseEvent) => setSplit(Math.min(0.85, Math.max(0.2, (ev.clientY - r.top) / r.height)));
+    const up = () => {
+      window.removeEventListener('mousemove', mv);
+      window.removeEventListener('mouseup', up);
+    };
+    window.addEventListener('mousemove', mv);
+    window.addEventListener('mouseup', up);
+  };
   const [busy, setBusy] = useState('');
 
   useEffect(() => localStorage.setItem('machine', JSON.stringify(machine)), [machine]);
@@ -214,6 +297,15 @@ export function App() {
     setLayers((a) => a.filter((x) => x.id !== id));
     if (activeLayerId === id) setActiveLayerId(layers.find((x) => x.id !== id)!.id);
   }
+
+  /** Change every layer at once (layer table menu: only this layer, show all, …) */
+  const setAllLayers = (fn: (l: Layer) => Partial<Layer>) => setLayers((a) => a.map((l) => ({ ...l, ...fn(l) })));
+  const selectLayerObjects = (id: string) => {
+    setSelectedIds(items.filter((i) => i.layerId === id).map((i) => i.id));
+    setActiveLayerId(id);
+  };
+  const invertSelection = () => setSelectedIds(items.filter((i) => !selSet.has(i.id) && !layers.find((l) => l.id === i.layerId)?.hidden).map((i) => i.id));
+  const zoom = (k: 'in' | 'out' | 'fit' | 'objects') => window.dispatchEvent(new CustomEvent('ws-zoom', { detail: k }));
 
   function moveLayer(from: number, to: number) {
     if (to < 0 || to >= layers.length || from === to) return;
@@ -678,6 +770,18 @@ export function App() {
     }
   }
 
+  /** New, empty project (the layers stay) */
+  function newProject() {
+    if (dirty && !confirm(t('project.discard'))) return;
+    const doc = { items: [], layers };
+    hist.reset(doc);
+    setSavedDoc(doc);
+    setProjectName(null);
+    setSelectedId(null);
+    window.laser.forgetProject?.();
+    window.laser.autosaveClear();
+  }
+
   async function openProject() {
     if (dirty && !confirm(t('project.discard'))) return;
     const f = await window.laser.openProject();
@@ -750,17 +854,55 @@ export function App() {
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
+      if (e.key === 'F1') {
+        e.preventDefault();
+        setKeysOpen(true);
+        return;
+      }
+      // Pause / resume a running job
+      if (e.key === 'Pause') {
+        if (g.progress?.state === 'paused') window.laser.resume();
+        else if (running) window.laser.pause();
+        return;
+      }
+      if (e.altKey && k === 'p') {
+        e.preventDefault();
+        setShowPreview((v) => !v);
+        return;
+      }
       if (e.ctrlKey) {
-        const fn: Record<string, () => void> = {
-          z: e.shiftKey ? hist.redo : hist.undo,
-          y: hist.redo,
-          c: copySelected,
-          x: () => (copySelected(), deleteSelected()),
-          v: paste,
-          d: duplicateSelected,
-          g: e.shiftKey ? ungroupSelected : groupSelected,
-          a: () => setSelectedIds(items.map((i) => i.id)),
-        };
+        const fn: Record<string, () => void> = e.shiftKey
+          ? {
+              z: hist.redo,
+              g: ungroupSelected,
+              i: invertSelection,
+              h: () => selItems.length && applyTransform(0, true, false),
+              v: () => selItems.length && applyTransform(0, false, true),
+            }
+          : {
+              z: hist.undo,
+              y: hist.redo,
+              c: copySelected,
+              x: () => (copySelected(), deleteSelected()),
+              v: paste,
+              d: duplicateSelected,
+              g: groupSelected,
+              u: ungroupSelected,
+              a: () => setSelectedIds(items.filter((i) => !layers.find((l) => l.id === i.layerId)?.hidden).map((i) => i.id)),
+              n: newProject,
+              o: openProject,
+              i: () => importFiles(),
+              // LightBurn-style tool keys (the single letters keep working too)
+              l: () => setTool('line'),
+              r: () => setTool('rect'),
+              e: () => setTool('ellipse'),
+              t: () => setTool('text'),
+              '`': () => setTool('node'),
+              '0': () => zoom('fit'),
+              '=': () => zoom('in'),
+              '+': () => zoom('in'),
+              '-': () => zoom('out'),
+            };
         if (fn[k]) {
           e.preventDefault();
           fn[k]();
@@ -769,6 +911,7 @@ export function App() {
       }
       const tools: Record<string, Tool> = { v: 'select', n: 'node', l: 'line', r: 'rect', e: 'ellipse', p: 'polygon', t: 'text' };
       if (tools[k] && !e.altKey) return setTool(tools[k]);
+      if (k === 'f' && !e.altKey) return zoom('objects');
       if (e.key === 'Escape') {
         setTool('select');
         setSelectedIds([]);
@@ -793,9 +936,19 @@ export function App() {
     if (name === 'lang') setLang(args[0]);
     if (name === 'wait') await new Promise((r) => setTimeout(r, args[0]));
     if (name === 'machine') setMachine((m) => ({ ...m, ...args[0] }));
-    if (name === 'scrollSide') document.querySelector('.side')?.scrollTo(0, 1e6);
+    if (name === 'scrollSide') document.querySelectorAll('.tab-body').forEach((el) => el.scrollTo(0, 1e6));
+    if (name === 'tabs') {
+      if (args[0]) setTopTab(args[0]);
+      if (args[1]) setBottomTab(args[1]);
+    }
+    if (name === 'dialog') {
+      if (args[0] === 'cut') setCutDlg(layers[args[1] ?? 0].id);
+      if (args[0] === 'machine') setMachineOpen(true);
+      if (args[0] === 'keys') setKeysOpen(true);
+    }
     if (name === 'click') (document.querySelectorAll(args[0])[args[1] ?? 0] as HTMLElement | undefined)?.click();
     if (name === 'title') return document.title;
+    if (name === 'press') (document.querySelectorAll(args[0])[args[1] ?? 0] as HTMLElement | undefined)?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     if (name === 'select') setSelectedId(items[args[0]]?.id ?? null);
     if (name === 'preview') setShowPreview(!!args[0]);
     if (name === 'rotate') applyTransform(args[0], args[1], args[2]);
@@ -950,36 +1103,286 @@ export function App() {
 
   const jog = (dx: number, dy: number, step: number, feed: number) => g.send(`$J=G91 G21 X${(dx * step).toFixed(3)} Y${(dy * step).toFixed(3)} F${feed}`);
 
+  // ---------- Menus ----------
+  const hasSel = selItems.length > 0;
+  const paused = g.progress?.state === 'paused';
+  const visibleIds = () => items.filter((i) => !layers.find((l) => l.id === i.layerId)?.hidden).map((i) => i.id);
+  const layerMoveItems = (): MenuItem[] =>
+    layers.map((l) => ({ label: l.name, swatch: l.color, checked: hasSel && selItems.every((i) => i.layerId === l.id), action: () => pickColor(l.color.toLowerCase()) }));
+  const centerOnBed = () => {
+    const b = selBounds(selItems);
+    setItems((a) => moveItems(a, selSet, machine.bedW / 2 - (b.minX + b.maxX) / 2, machine.bedH / 2 - (b.minY + b.maxY) / 2));
+  };
+  const menus: { label: string; items: () => MenuItem[] }[] = [
+    {
+      label: t('menu.file'),
+      items: () => [
+        { label: t('menu.new'), shortcut: 'Ctrl+N', action: newProject },
+        { label: t('menu.open'), shortcut: 'Ctrl+O', action: openProject },
+        { label: t('menu.save'), shortcut: 'Ctrl+S', action: () => saveProject(false), disabled: !items.length },
+        { label: t('menu.saveAs'), shortcut: 'Ctrl+Shift+S', action: () => saveProject(true), disabled: !items.length },
+        { sep: true },
+        { label: t('menu.import'), shortcut: 'Ctrl+I', action: () => importFiles() },
+        { label: t('menu.exportGcode'), action: exportGcode, disabled: !items.length },
+        { sep: true },
+        { label: t('menu.library'), action: () => setLibDlg({}) },
+        { label: t('menu.testGrid'), action: () => setTestOpen(true) },
+      ],
+    },
+    {
+      label: t('menu.edit'),
+      items: () => [
+        { label: t('menu.undo'), shortcut: 'Ctrl+Z', action: hist.undo, disabled: !hist.canUndo },
+        { label: t('menu.redo'), shortcut: 'Ctrl+Shift+Z', action: hist.redo, disabled: !hist.canRedo },
+        { sep: true },
+        { label: t('menu.cut'), shortcut: 'Ctrl+X', action: () => (copySelected(), deleteSelected()), disabled: !hasSel },
+        { label: t('menu.copy'), shortcut: 'Ctrl+C', action: copySelected, disabled: !hasSel },
+        { label: t('menu.paste'), shortcut: 'Ctrl+V', action: paste },
+        { label: t('menu.duplicate'), shortcut: 'Ctrl+D', action: duplicateSelected, disabled: !hasSel },
+        { label: t('menu.delete'), shortcut: 'Del', action: deleteSelected, disabled: !hasSel },
+        { sep: true },
+        { label: t('menu.selectAll'), shortcut: 'Ctrl+A', action: () => setSelectedIds(visibleIds()) },
+        { label: t('menu.invert'), shortcut: 'Ctrl+Shift+I', action: invertSelection },
+        { label: t('menu.selectLayer', { name: activeLayer?.name ?? '' }), action: () => activeLayer && selectLayerObjects(activeLayer.id) },
+        { sep: true },
+        { label: t('menu.editObject'), action: () => selected && editItem(selected), disabled: !selected || selected.kind !== 'vector' },
+        { label: t('menu.properties'), action: () => setTopTab('object'), disabled: !selected },
+      ],
+    },
+    {
+      label: t('menu.arrange'),
+      items: () => [
+        { label: t('menu.group'), shortcut: 'Ctrl+G', action: groupSelected, disabled: selItems.length < 2 },
+        { label: t('menu.ungroup'), shortcut: 'Ctrl+U', action: ungroupSelected, disabled: !hasSel },
+        { sep: true },
+        { label: t('prop.flipH'), shortcut: 'Ctrl+Shift+H', action: () => applyTransform(0, true, false), disabled: !hasSel },
+        { label: t('prop.flipV'), shortcut: 'Ctrl+Shift+V', action: () => applyTransform(0, false, true), disabled: !hasSel },
+        { label: t('prop.rotCCW'), action: () => applyTransform(90), disabled: !hasSel },
+        { label: t('prop.rotCW'), action: () => applyTransform(-90), disabled: !hasSel },
+        { sep: true },
+        {
+          label: t('menu.align'),
+          disabled: !hasSel,
+          sub: (['left', 'hcenter', 'right', 'top', 'vcenter', 'bottom'] as const).map((m) => ({
+            label: t(selItems.length > 1 ? (`align.${m}` as Key) : (`align.${m}Bed` as Key)),
+            action: () => propActions.align(m, selItems.length < 2),
+          })),
+        },
+        { label: t('menu.distribute'), disabled: selItems.length < 3, sub: [{ label: t('dist.x'), action: () => propActions.distribute('x') }, { label: t('dist.y'), action: () => propActions.distribute('y') }] },
+        { label: t('menu.centerBed'), action: centerOnBed, disabled: !hasSel },
+        { sep: true },
+        { label: t('menu.union'), action: () => booleanSelected('union'), disabled: selItems.length < 2 },
+        { label: t('menu.subtract'), action: () => booleanSelected('subtract'), disabled: selItems.length < 2 },
+        { label: t('menu.intersect'), action: () => booleanSelected('intersect'), disabled: selItems.length < 2 },
+        { sep: true },
+        { label: t('menu.nest'), action: () => propActions.nest(), disabled: !hasSel },
+      ],
+    },
+    {
+      label: t('menu.tools'),
+      items: () => [
+        { label: t('tool.select'), shortcut: 'V · Esc', checked: tool === 'select', action: () => setTool('select') },
+        { label: t('tool.node'), shortcut: 'N · Ctrl+`', checked: tool === 'node', action: () => setTool('node') },
+        { label: t('tool.line'), shortcut: 'L · Ctrl+L', checked: tool === 'line', action: () => setTool('line') },
+        { label: t('tool.rect'), shortcut: 'R · Ctrl+R', checked: tool === 'rect', action: () => setTool('rect') },
+        { label: t('tool.ellipse'), shortcut: 'E · Ctrl+E', checked: tool === 'ellipse', action: () => setTool('ellipse') },
+        { label: t('tool.polygon'), shortcut: 'P', checked: tool === 'polygon', action: () => setTool('polygon') },
+        { label: t('tool.text'), shortcut: 'T · Ctrl+T', checked: tool === 'text', action: () => setTool('text') },
+      ],
+    },
+    {
+      label: t('menu.view'),
+      items: () => [
+        { label: t('tb.preview'), shortcut: 'Alt+P', checked: showPreview, action: () => setShowPreview((v) => !v) },
+        { sep: true },
+        { label: t('zoom.in'), shortcut: 'Ctrl+=', action: () => zoom('in') },
+        { label: t('zoom.out'), shortcut: 'Ctrl+−', action: () => zoom('out') },
+        { label: t('ws.fitTip'), shortcut: 'Ctrl+0', action: () => zoom('fit') },
+        { label: t('zoom.objects'), shortcut: 'F', action: () => zoom('objects') },
+        { sep: true },
+        { label: t('side.layers'), checked: topTab === 'layers', action: () => setTopTab('layers') },
+        { label: t('side.object'), checked: topTab === 'object', action: () => setTopTab('object') },
+        { label: t('side.laser'), checked: bottomTab === 'laser', action: () => setBottomTab('laser') },
+        { label: t('side.move'), checked: bottomTab === 'move', action: () => setBottomTab('move') },
+        { label: t('side.console'), checked: bottomTab === 'console', action: () => setBottomTab('console') },
+      ],
+    },
+    {
+      label: t('menu.laser'),
+      items: () => [
+        { label: g.connected ? t('conn.disconnect') : t('menu.connect'), action: () => (g.connected ? g.disconnect() : setBottomTab('laser')), disabled: running },
+        { sep: true },
+        { label: t('tb.frame'), action: runFrame, disabled: !g.connected || running || !items.length },
+        { label: t('tb.start'), action: startJob, disabled: !g.connected || running || !items.length },
+        { label: paused ? t('tb.resume') : t('tb.pause'), shortcut: 'Pause', action: () => (paused ? window.laser.resume() : window.laser.pause()), disabled: !running },
+        { label: t('tb.stop'), action: () => window.laser.abort(), disabled: !g.connected },
+        { sep: true },
+        { label: t('jog.homing'), action: () => g.send('$H'), disabled: !g.connected || running || g.stopping },
+        { label: t('jog.unlock'), action: () => g.send('$X'), disabled: !g.connected },
+        { label: t('menu.goOrigin'), action: () => g.send('G90 G0 X0 Y0'), disabled: !g.connected || running || g.stopping },
+        { sep: true },
+        { label: t('ms.open'), action: () => setMachineOpen(true) },
+      ],
+    },
+    {
+      label: t('menu.help'),
+      items: () => [
+        { label: t('keys.title'), shortcut: 'F1', action: () => setKeysOpen(true) },
+        { label: t('menu.about'), action: () => alert(`${t('app.name')}\n${t('menu.aboutText')}`) },
+      ],
+    },
+  ];
+
+  /** Right-click on the canvas */
+  const canvasMenu = (): MenuItem[] =>
+    hasSel
+      ? [
+          { label: t('menu.cut'), shortcut: 'Ctrl+X', action: () => (copySelected(), deleteSelected()) },
+          { label: t('menu.copy'), shortcut: 'Ctrl+C', action: copySelected },
+          { label: t('menu.paste'), shortcut: 'Ctrl+V', action: paste },
+          { label: t('menu.duplicate'), shortcut: 'Ctrl+D', action: duplicateSelected },
+          { label: t('menu.delete'), shortcut: 'Del', action: deleteSelected },
+          { sep: true },
+          ...(selected && selected.kind === 'vector' ? [{ label: t('menu.editObject'), action: () => editItem(selected) }] : []),
+          { label: t('menu.properties'), action: () => setTopTab('object'), disabled: !selected },
+          { label: t('menu.moveToLayer'), sub: layerMoveItems() },
+          { sep: true },
+          { label: t('menu.group'), shortcut: 'Ctrl+G', action: groupSelected, disabled: selItems.length < 2 },
+          { label: t('menu.ungroup'), shortcut: 'Ctrl+U', action: ungroupSelected },
+          { label: t('prop.flipH'), shortcut: 'Ctrl+Shift+H', action: () => applyTransform(0, true, false) },
+          { label: t('prop.flipV'), shortcut: 'Ctrl+Shift+V', action: () => applyTransform(0, false, true) },
+          { label: t('menu.centerBed'), action: centerOnBed },
+          { label: t('menu.nest'), action: () => propActions.nest() },
+          { sep: true },
+          { label: t('zoom.objects'), shortcut: 'F', action: () => zoom('objects') },
+        ]
+      : [
+          { label: t('menu.paste'), shortcut: 'Ctrl+V', action: paste },
+          { label: t('menu.selectAll'), shortcut: 'Ctrl+A', action: () => setSelectedIds(visibleIds()), disabled: !items.length },
+          { sep: true },
+          { label: t('ws.fitTip'), shortcut: 'Ctrl+0', action: () => zoom('fit') },
+          { label: t('zoom.objects'), shortcut: 'F', action: () => zoom('objects'), disabled: !items.length },
+          { label: t('tb.preview'), shortcut: 'Alt+P', checked: showPreview, action: () => setShowPreview((v) => !v) },
+        ];
+
+  const shortcutGroups: { title: string; rows: [string, string][] }[] = [
+    {
+      title: t('menu.file'),
+      rows: [
+        ['Ctrl+N', t('menu.new')],
+        ['Ctrl+O', t('menu.open')],
+        ['Ctrl+S', t('menu.save')],
+        ['Ctrl+Shift+S', t('menu.saveAs')],
+        ['Ctrl+I', t('menu.import')],
+      ],
+    },
+    {
+      title: t('menu.edit'),
+      rows: [
+        ['Ctrl+Z', t('menu.undo')],
+        ['Ctrl+Shift+Z · Ctrl+Y', t('menu.redo')],
+        ['Ctrl+X / C / V', `${t('menu.cut')} / ${t('menu.copy')} / ${t('menu.paste')}`],
+        ['Ctrl+D', t('menu.duplicate')],
+        ['Del', t('menu.delete')],
+        ['Ctrl+A', t('menu.selectAll')],
+        ['Ctrl+Shift+I', t('menu.invert')],
+        [t('keys.arrows'), t('keys.nudge')],
+      ],
+    },
+    {
+      title: t('menu.arrange'),
+      rows: [
+        ['Ctrl+G', t('menu.group')],
+        ['Ctrl+U · Ctrl+Shift+G', t('menu.ungroup')],
+        ['Ctrl+Shift+H', t('prop.flipH')],
+        ['Ctrl+Shift+V', t('prop.flipV')],
+      ],
+    },
+    {
+      title: t('menu.tools'),
+      rows: [
+        ['V · Esc', t('tool.select')],
+        ['N · Ctrl+`', t('tool.node')],
+        ['L · Ctrl+L', t('tool.line')],
+        ['R · Ctrl+R', t('tool.rect')],
+        ['E · Ctrl+E', t('tool.ellipse')],
+        ['P', t('tool.polygon')],
+        ['T · Ctrl+T', t('tool.text')],
+      ],
+    },
+    {
+      title: t('menu.view'),
+      rows: [
+        ['Alt+P', t('tb.preview')],
+        ['Ctrl+= / Ctrl+−', `${t('zoom.in')} / ${t('zoom.out')}`],
+        ['Ctrl+0', t('ws.fitTip')],
+        ['F', t('zoom.objects')],
+        [t('keys.wheel'), t('keys.zoomCursor')],
+        [t('keys.pan'), t('keys.panWhat')],
+        [t('keys.rightClick'), t('keys.rightClickWhat')],
+      ],
+    },
+    {
+      title: t('menu.laser'),
+      rows: [
+        ['Pause', `${t('tb.pause')} / ${t('tb.resume')}`],
+        ['F1', t('keys.title')],
+      ],
+    },
+  ];
+
+  const selB = hasSel ? selBounds(selItems) : null;
+
   return (
     <div className="app">
+      <MenuBar
+        menus={menus}
+        right={
+          <>
+            <span className="brand">⚡ {t('app.name')}</span>
+            <select className="lang" value={lang} title={t('lang.label')} onChange={(e) => setLang(e.target.value as Lang)}>
+              {LANGS.map((l) => (
+                <option key={l.id} value={l.id}>
+                  🌐 {l.name}
+                </option>
+              ))}
+            </select>
+          </>
+        }
+      />
       <header className="toolbar">
-        <strong className="brand">⚡ {t('app.name')}</strong>
-        <button onClick={openProject} title={t('tb.openTip')}>
+        <button onClick={newProject} title={`${t('menu.new')} (Ctrl+N)`}>
+          🗋
+        </button>
+        <button onClick={openProject} title={`${t('tb.openTip')} (Ctrl+O)`}>
           📁 <span className="lbl">{t('tb.open')}</span>
         </button>
-        <button onClick={() => saveProject(false)} disabled={!items.length} title={t('tb.saveTip')}>
+        <button onClick={() => saveProject(false)} disabled={!items.length} title={`${t('tb.saveTip')} (Ctrl+S)`}>
           💾 <span className="lbl">{t('tb.save')}</span>
         </button>
-        <button onClick={() => importFiles()} title={t('tb.importTip')}>
+        <button onClick={() => importFiles()} title={`${t('tb.importTip')} (Ctrl+I)`}>
           📥 {t('tb.import')}
         </button>
         <button onClick={() => setLibDlg({})} title={t('tb.libraryTip')}>
-          📚 {t('tb.library')}
+          📚 <span className="lbl">{t('tb.library')}</span>
         </button>
         <button onClick={() => setTestOpen(true)} title={t('tb.testTip')}>
-          🧪 {t('tb.test')}
+          🧪 <span className="lbl">{t('tb.test')}</span>
         </button>
         <span className="sep" />
-        <button onClick={hist.undo} disabled={!hist.canUndo} title={t('tb.undo')}>↶</button>
-        <button onClick={hist.redo} disabled={!hist.canRedo} title={t('tb.redo')}>↷</button>
-        <button onClick={duplicateSelected} disabled={!selItems.length} title={t('tb.duplicate')}>⧉</button>
-        <button onClick={deleteSelected} disabled={!selItems.length} title={t('tb.delete')}>🗑</button>
+        <button onClick={hist.undo} disabled={!hist.canUndo} title={`${t('tb.undo')} (Ctrl+Z)`}>↶</button>
+        <button onClick={hist.redo} disabled={!hist.canRedo} title={`${t('tb.redo')} (Ctrl+Shift+Z)`}>↷</button>
+        <button onClick={duplicateSelected} disabled={!selItems.length} title={`${t('tb.duplicate')} (Ctrl+D)`}>⧉</button>
+        <button onClick={deleteSelected} disabled={!selItems.length} title={`${t('tb.delete')} (Del)`}>🗑</button>
         <span className="sep" />
-        <label className="chk">
+        <label className="chk" title="Alt+P">
           <input type="checkbox" checked={showPreview} onChange={(e) => setShowPreview(e.target.checked)} /> {t('tb.preview')}
         </label>
         {job && <span className="muted">{t('tb.estimate', { time: fmtTime(job.seconds), n: job.lines.length })}</span>}
         <span className="spacer" />
+        <button onClick={() => setMachineOpen(true)} title={t('ms.open')}>
+          ⚙
+        </button>
         <button onClick={exportGcode} disabled={!items.length} title={t('tb.export')}>
           ⤓ <span className="lbl">{t('tb.export')}</span>
         </button>
@@ -996,8 +1399,16 @@ export function App() {
         <button className="go" onClick={startJob} disabled={!g.connected || running || !items.length}>
           ▶ {t('tb.start')}
         </button>
-        {running && g.progress?.state !== 'paused' && <button onClick={() => window.laser.pause()}>⏸ {t('tb.pause')}</button>}
-        {g.progress?.state === 'paused' && <button onClick={() => window.laser.resume()}>⏵ {t('tb.resume')}</button>}
+        {running && !paused && (
+          <button onClick={() => window.laser.pause()} title="Pause">
+            ⏸ {t('tb.pause')}
+          </button>
+        )}
+        {paused && (
+          <button onClick={() => window.laser.resume()} title="Pause">
+            ⏵ {t('tb.resume')}
+          </button>
+        )}
         <button className="stop" onClick={() => window.laser.abort()} disabled={!g.connected}>
           ■ {g.stopping ? t('tb.stopping') : t('tb.stop')}
         </button>
@@ -1011,19 +1422,12 @@ export function App() {
             </button>
           </span>
         )}
-        <select className="lang" value={lang} title={t('lang.label')} onChange={(e) => setLang(e.target.value as Lang)}>
-          {LANGS.map((l) => (
-            <option key={l.id} value={l.id}>
-              🌐 {l.name}
-            </option>
-          ))}
-        </select>
       </header>
 
       <main className="main">
         <ToolBar tool={tool} setTool={setTool} sides={sides} setSides={setSides} />
         <div className="design">
-          <PropertyBar sel={selItems} b={selItems.length ? selBounds(selItems) : null} act={propActions} />
+          <PropertyBar sel={selItems} b={selB} act={propActions} />
           <Workspace
             bedW={machine.bedW}
             bedH={machine.bedH}
@@ -1041,31 +1445,116 @@ export function App() {
             onTextAt={(pt) => setTextAt(pt)}
             onToolDone={() => setTool('select')}
             onEditItem={editItem}
+            onContextMenu={(x, y) => setCtxMenu({ x, y })}
+            onCursor={(pt, info) => cursorBus.set(pt, info)}
             laserPos={g.connected ? g.status.wpos : null}
             jobFrame={originMode === 'current' && activeItems(items, layers).length ? jobBounds(activeItems(items, layers), jobOpt) : null}
             preview={job?.preview ?? null}
           />
           <Palette layers={layers} activeId={activeLayerId} onPick={pickColor} />
         </div>
-        <aside className="side">
-          <ConnectionPanel g={g} machine={machine} setMachine={setMachine} locked={running} />
-          <JogPanel g={g} jog={jog} disabled={!g.connected || running || g.stopping} sMax={machine.sMax} firePower={machine.firePower ?? 3} fireMaxS={clampFireMax(machine.fireMaxS ?? 60)} />
-          <JobPanel originMode={originMode} setOriginMode={setOriginMode} anchor={anchor} setAnchor={setAnchor} machine={machine} setMachine={setMachine} />
-          {selected && <ItemPanel item={selected} layers={layers} patch={(p) => patchItem(selected.id, p)} onTrace={traceSelected} onSavePreset={savePresetFromItem} onEditText={editItem} onEditNodes={(it) => (setSelectedIds([it.id]), setTool('node'))} onSaveScanOffset={saveScanOffset} />}
-          <LayersPanel
-            layers={layers}
-            counts={layerCounts}
-            patch={patchLayer}
-            reset={() => setLayers((cur) => [...defaultLayers(), ...cur.filter((l) => !['cut', 'score', 'fill', 'image'].includes(l.id))])}
-            add={addLayer}
-            remove={removeLayer}
-            move={moveLayer}
-            fromLib={(l) => setLibDlg({ target: l })}
-            toLib={(l) => setLibDlg({ draft: presetFromLayer(l, { machine: machine.name, laser: machine.laser }) })}
-            airAssist={!!machine.airAssist}
-          />
+        <aside className="side" ref={sideRef}>
+          <div className="side-top" style={{ flex: `0 0 ${split * 100}%` }}>
+            <TabArea
+              id="top"
+              active={topTab}
+              onActive={setTopTab}
+              tabs={[
+                {
+                  id: 'layers',
+                  label: t('side.layers'),
+                  content: (
+                    <LayersTable
+                      layers={layers}
+                      counts={layerCounts}
+                      activeId={activeLayerId}
+                      setActive={setActiveLayerId}
+                      patch={patchLayer}
+                      setAll={setAllLayers}
+                      reset={() => setLayers((cur) => [...defaultLayers(), ...cur.filter((l) => !['cut', 'score', 'fill', 'image'].includes(l.id))])}
+                      add={addLayer}
+                      remove={removeLayer}
+                      move={moveLayer}
+                      openSettings={(id) => setCutDlg(id)}
+                      selectObjects={selectLayerObjects}
+                      airAssist={!!machine.airAssist}
+                    />
+                  ),
+                },
+                {
+                  id: 'object',
+                  label: (
+                    <>
+                      {t('side.object')}
+                      {hasSel && <span className="tab-count">{selItems.length}</span>}
+                    </>
+                  ),
+                  content: selected ? (
+                    <ItemPanel
+                      item={selected}
+                      layers={layers}
+                      patch={(p) => patchItem(selected.id, p)}
+                      onTrace={traceSelected}
+                      onSavePreset={savePresetFromItem}
+                      onEditText={editItem}
+                      onEditNodes={(it) => (setSelectedIds([it.id]), setTool('node'))}
+                      onSaveScanOffset={saveScanOffset}
+                    />
+                  ) : (
+                    <div className="panel muted">{selItems.length > 1 ? t('side.multi', { n: selItems.length }) : t('side.noObject')}</div>
+                  ),
+                },
+              ]}
+            />
+          </div>
+          <div className="side-split" onMouseDown={startSplit} title={t('side.splitTip')} />
+          <div className="side-bottom">
+            <TabArea
+              id="bottom"
+              active={bottomTab}
+              onActive={setBottomTab}
+              tabs={[
+                {
+                  id: 'laser',
+                  label: (
+                    <>
+                      <span className={`dot ${g.connected ? 'on' : ''}`} /> {t('side.laser')}
+                    </>
+                  ),
+                  content: (
+                    <>
+                      <ConnectionPanel g={g} machine={machine} setMachine={setMachine} locked={running} />
+                      <JobPanel originMode={originMode} setOriginMode={setOriginMode} anchor={anchor} setAnchor={setAnchor} machine={machine} openSettings={() => setMachineOpen(true)} />
+                    </>
+                  ),
+                },
+                {
+                  id: 'move',
+                  label: t('side.move'),
+                  content: <JogPanel g={g} jog={jog} disabled={!g.connected || running || g.stopping} sMax={machine.sMax} firePower={machine.firePower ?? 3} fireMaxS={clampFireMax(machine.fireMaxS ?? 60)} />,
+                },
+                { id: 'console', label: t('side.console'), content: <ConsolePanel g={g} locked={running} /> },
+              ]}
+            />
+          </div>
         </aside>
       </main>
+
+      {ctxMenu && <PopupMenu items={canvasMenu()} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />}
+
+      {cutDlg && (
+        <CutSettingsDialog
+          layers={layers}
+          initial={cutDlg}
+          patch={patchLayer}
+          airAssist={!!machine.airAssist}
+          fromLib={(l) => setLibDlg({ target: l })}
+          toLib={(l) => setLibDlg({ draft: presetFromLayer(l, { machine: machine.name, laser: machine.laser }) })}
+          onClose={() => setCutDlg(null)}
+        />
+      )}
+      {machineOpen && <MachineDialog machine={machine} setMachine={setMachine} onClose={() => setMachineOpen(false)} />}
+      {keysOpen && <ShortcutsDialog groups={shortcutGroups} onClose={() => setKeysOpen(false)} />}
 
       {textAt && (
         <TextDialog
@@ -1117,10 +1606,12 @@ export function App() {
       {nestOpen && <NestDialog hasRect={selItems.some((i) => i.shape?.type === 'rect')} onClose={() => setNestOpen(false)} plan={nestPlan} apply={applyNest} />}
 
       <footer className="status">
-        <span className={`dot ${g.connected ? 'on' : ''}`} /> {g.connected ? g.status.state : t('status.disconnected')}
-        <span>X {g.status.wpos.x.toFixed(2)}</span>
-        <span>Y {g.status.wpos.y.toFixed(2)}</span>
-        {g.connected && <AirBadge air={g.status.air} />}
+        <CursorReadout />
+        <span className="st-sel">
+          {selB
+            ? t('st.selection', { n: selItems.length, w: (selB.maxX - selB.minX).toFixed(2), h: (selB.maxY - selB.minY).toFixed(2), x: selB.minX.toFixed(2), y: selB.minY.toFixed(2) })
+            : t('st.noSelection', { n: items.length })}
+        </span>
         {g.progress && g.progress.total > 0 && (
           <span className={`job-progress job-${g.progress.state}`} title={t('prog.tip', { done: g.progress.acked, total: g.progress.total })}>
             <b>{t(`job.state.${g.progress.state}` as Key)}</b>
@@ -1135,6 +1626,11 @@ export function App() {
         )}
         {busy && <span>{busy}</span>}
         <span className="spacer" />
+        <span className="st-machine" title={t('st.machineTip')}>
+          <span className={`dot ${g.connected ? 'on' : ''}`} /> {g.connected ? g.status.state : t('status.disconnected')}
+          {g.connected && ` · X ${g.status.wpos.x.toFixed(2)}  Y ${g.status.wpos.y.toFixed(2)}`}
+        </span>
+        {g.connected && <AirBadge air={g.status.air} />}
         <span className="muted">{g.version}</span>
       </footer>
     </div>

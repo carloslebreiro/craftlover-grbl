@@ -1,0 +1,355 @@
+import { useState } from 'react';
+import type { Layer } from '../core/types';
+import { kerfFromMeasurement } from '../core/kerf';
+import { t, type Key } from '../i18n';
+import { NumField } from './DesignBars';
+import { PopupMenu, type MenuItem } from './Menus';
+
+/** The settings of a layer that can be copied to another (not its identity, colour or switches). */
+type LayerSettingsCopy = Omit<Layer, 'id' | 'name' | 'color' | 'enabled' | 'hidden'>;
+const settingsOf = (l: Layer): LayerSettingsCopy => {
+  const { id: _i, name: _n, color: _c, enabled: _e, hidden: _h, ...rest } = l;
+  return rest;
+};
+
+/** Every cut setting of one layer (used in the Cut settings dialog). */
+export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Partial<Layer>) => void; airAssist: boolean }) {
+  const [kerfCalc, setKerfCalc] = useState<{ nominal: number; measured: number } | null>(null);
+  return (
+    <div className="grid2">
+      <label>{t('lp.name')}</label>
+      <input value={l.name} onChange={(e) => patch({ name: e.target.value })} />
+      <label>{t('lp.mode')}</label>
+      {/* Cut/score layers get air assist by default; engraving layers don't */}
+      <select value={l.mode} onChange={(e) => patch({ mode: e.target.value as Layer['mode'], air: e.target.value === 'line' })}>
+        <option value="line">{t('mode.line')}</option>
+        <option value="fill">{t('mode.fill')}</option>
+        <option value="image">{t('mode.image')}</option>
+      </select>
+      <label>{t('lp.speed')}</label>
+      <NumField value={l.speed} min={1} step={100} onCommit={(v) => patch({ speed: Math.max(1, v) })} />
+      <label>{t('lp.power')}</label>
+      <NumField value={l.power} min={0} step={1} onCommit={(v) => patch({ power: Math.min(100, Math.max(0, v)) })} />
+      <label>{t('lp.passes')}</label>
+      <NumField value={l.passes} min={1} step={1} onCommit={(v) => patch({ passes: Math.max(1, Math.floor(v)) })} />
+      <label>{t('lp.air')}</label>
+      <div className="row">
+        {/* Always editable; when the machine option is off the pump is not switched, so say so plainly */}
+        <input type="checkbox" checked={!!l.air} onChange={(e) => patch({ air: e.target.checked })} />
+        {l.air && !airAssist && <span className="air-warn">⚠ {t('lp.airOffTip')}</span>}
+      </div>
+      <label title={t('lt.outputTip')}>{t('lt.output')}</label>
+      <input type="checkbox" checked={l.enabled} title={t('lt.outputTip')} onChange={(e) => patch({ enabled: e.target.checked })} />
+      {l.mode === 'line' && (
+        <>
+          <label title={t('lp.kerfTip')}>{t('lp.kerf')}</label>
+          <div className="row">
+            <NumField value={l.kerf ?? 0} min={0} step={0.01} title={t('lp.kerfTip')} onCommit={(v) => patch({ kerf: Math.min(2, v) })} />
+            <button className="tiny" title={t('lp.kerfCalc')} onClick={() => setKerfCalc(kerfCalc ? null : { nominal: 20, measured: 20 })}>
+              📏
+            </button>
+          </div>
+          {kerfCalc && (
+            <div className="kerf-calc">
+              <div className="muted">{t('lp.kerfHow')}</div>
+              <div className="grid2">
+                <label>{t('lp.kerfNominal')}</label>
+                <NumField value={kerfCalc.nominal} min={1} step={1} onCommit={(v) => setKerfCalc({ ...kerfCalc, nominal: v })} />
+                <label>{t('lp.kerfMeasured')}</label>
+                <NumField value={kerfCalc.measured} min={0} step={0.01} onCommit={(v) => setKerfCalc({ ...kerfCalc, measured: v })} />
+              </div>
+              <div className="row">
+                <span className="muted">{t('lp.kerfResult', { kerf: kerfFromMeasurement(kerfCalc.nominal, kerfCalc.measured).toFixed(3) })}</span>
+                <button
+                  className="go"
+                  onClick={() => {
+                    patch({ kerf: +kerfFromMeasurement(kerfCalc.nominal, kerfCalc.measured).toFixed(3) });
+                    setKerfCalc(null);
+                  }}
+                >
+                  {t('lp.kerfApply')}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {l.mode !== 'line' && (
+        <>
+          <label>{t('lp.interval')}</label>
+          <NumField value={l.lineInterval} min={0.03} step={0.01} onCommit={(v) => patch({ lineInterval: Math.max(0.03, v) })} />
+          <label>{t('lp.overscan')}</label>
+          <NumField value={l.overscan} min={0} step={0.5} onCommit={(v) => patch({ overscan: Math.max(0, v) })} />
+          <label title={t('lp.bidirTip')}>{t('lp.bidir')}</label>
+          <input type="checkbox" checked={l.bidirectional} title={t('lp.bidirTip')} onChange={(e) => patch({ bidirectional: e.target.checked })} />
+        </>
+      )}
+      {l.mode === 'fill' && (
+        <>
+          <label title={t('lp.outlineTip')}>{t('lp.outline')}</label>
+          <input type="checkbox" checked={!!l.outline} title={t('lp.outlineTip')} onChange={(e) => patch({ outline: e.target.checked })} />
+        </>
+      )}
+      {l.mode === 'image' && (
+        <>
+          <label>{t('lp.dither')}</label>
+          <select value={l.dither} onChange={(e) => patch({ dither: e.target.value as Layer['dither'] })}>
+            <option value="floyd">{t('dither.floyd')}</option>
+            <option value="threshold">{t('dither.threshold')}</option>
+            <option value="grayscale">{t('dither.grayscale')}</option>
+          </select>
+          {l.dither === 'threshold' && (
+            <>
+              <label>{t('lp.threshold')}</label>
+              <input type="range" min={1} max={254} value={l.threshold} onChange={(e) => patch({ threshold: +e.target.value })} />
+            </>
+          )}
+          {l.dither === 'grayscale' && (
+            <>
+              <label>{t('lp.minPower')}</label>
+              <NumField value={l.minPower} min={0} step={1} onCommit={(v) => patch({ minPower: Math.min(l.power, Math.max(0, v)) })} />
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Cut settings of every layer, one at a time (double-click a layer to open it). */
+export function CutSettingsDialog(p: {
+  layers: Layer[];
+  initial: string;
+  patch: (id: string, patch: Partial<Layer>) => void;
+  airAssist: boolean;
+  fromLib: (l: Layer) => void;
+  toLib: (l: Layer) => void;
+  onClose: () => void;
+}) {
+  const [id, setId] = useState(p.initial);
+  const l = p.layers.find((x) => x.id === id) ?? p.layers[0];
+  if (!l) return null;
+  return (
+    <div className="modal-bg" onMouseDown={p.onClose}>
+      <div className="modal cut-settings" onMouseDown={(e) => e.stopPropagation()}>
+        <h3>{t('lt.dialogTitle')}</h3>
+        <div className="cut-settings-body">
+          <div className="cut-settings-list">
+            {p.layers.map((x) => (
+              <button key={x.id} className={x.id === l.id ? 'sel' : ''} onClick={() => setId(x.id)}>
+                <span className="swatch" style={{ background: x.color }} /> {x.name}
+              </button>
+            ))}
+          </div>
+          <div className="cut-settings-form">
+            <LayerSettings key={l.id} l={l} patch={(x) => p.patch(l.id, x)} airAssist={p.airAssist} />
+            <div className="row wrap">
+              <button onClick={() => p.fromLib(l)}>📚 {t('layers.fromLib')}</button>
+              <button onClick={() => p.toLib(l)}>⤴ {t('layers.toLib')}</button>
+            </div>
+          </div>
+        </div>
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button className="go" onClick={p.onClose}>
+            {t('common.close')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The layers as a table (runs top to bottom): mode, speed/power and the Output / Show / Air
+ * switches on every row; a click makes a layer current, a double-click opens its cut settings,
+ * a right-click opens its menu. The current layer's main values are editable under the table.
+ */
+export function LayersTable(p: {
+  layers: Layer[];
+  counts: Record<string, number>;
+  activeId: string;
+  setActive: (id: string) => void;
+  patch: (id: string, patch: Partial<Layer>) => void;
+  setAll: (fn: (l: Layer) => Partial<Layer>) => void;
+  reset: () => void;
+  add: () => void;
+  remove: (id: string) => void;
+  move: (from: number, to: number) => void;
+  openSettings: (id: string) => void;
+  selectObjects: (id: string) => void;
+  airAssist: boolean;
+}) {
+  const { layers, patch } = p;
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const [copied, setCopied] = useState<LayerSettingsCopy | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const cur = layers.find((l) => l.id === p.activeId) ?? layers[0];
+  const idx = cur ? layers.indexOf(cur) : -1;
+
+  const rowMenu = (l: Layer): MenuItem[] => {
+    const i = layers.indexOf(l);
+    return [
+      { label: t('lt.settings'), action: () => p.openSettings(l.id) },
+      { label: t('lt.selectObjects', { n: p.counts[l.id] ?? 0 }), action: () => p.selectObjects(l.id), disabled: !p.counts[l.id] },
+      { sep: true },
+      { label: t('lt.onlyThis'), action: () => p.setAll((x) => ({ enabled: x.id === l.id })) },
+      { label: t('lt.enableAll'), action: () => p.setAll(() => ({ enabled: true })) },
+      { label: l.hidden ? t('lt.show') : t('lt.hide'), action: () => patch(l.id, { hidden: !l.hidden }) },
+      { label: t('lt.hideOthers'), action: () => p.setAll((x) => ({ hidden: x.id !== l.id })) },
+      { label: t('lt.showAll'), action: () => p.setAll(() => ({ hidden: false })) },
+      { sep: true },
+      { label: t('lt.copy'), action: () => setCopied(settingsOf(l)) },
+      { label: t('lt.paste'), action: () => copied && patch(l.id, copied), disabled: !copied },
+      { sep: true },
+      { label: t('layers.up'), action: () => p.move(i, i - 1), disabled: i === 0 },
+      { label: t('layers.down'), action: () => p.move(i, i + 1), disabled: i === layers.length - 1 },
+      { label: t('layers.delete'), action: () => p.remove(l.id) },
+    ];
+  };
+
+  return (
+    <div className="layers-table">
+      <div className="row layers-tools">
+        <button title={t('layers.add')} onClick={p.add}>
+          ＋
+        </button>
+        <button title={t('lt.copy')} disabled={!cur} onClick={() => cur && setCopied(settingsOf(cur))}>
+          ⧉
+        </button>
+        <button title={t('lt.paste')} disabled={!cur || !copied} onClick={() => cur && copied && patch(cur.id, copied)}>
+          📋
+        </button>
+        <button title={t('layers.up')} disabled={idx <= 0} onClick={() => p.move(idx, idx - 1)}>
+          ▲
+        </button>
+        <button title={t('layers.down')} disabled={idx < 0 || idx >= layers.length - 1} onClick={() => p.move(idx, idx + 1)}>
+          ▼
+        </button>
+        <button title={t('layers.delete')} disabled={!cur} onClick={() => cur && p.remove(cur.id)}>
+          🗑
+        </button>
+        <span className="spacer" />
+        <button title={t('layers.resetTip')} onClick={p.reset}>
+          {t('layers.reset')}
+        </button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>{t('lt.layer')}</th>
+            <th>{t('lt.mode')}</th>
+            <th>{t('lt.speedPower')}</th>
+            <th title={t('lt.outputTip')}>{t('lt.output')}</th>
+            <th title={t('lt.showTip')}>{t('lt.showCol')}</th>
+            <th title={t('lp.air')}>{t('lt.air')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {layers.map((l, i) => (
+            <tr
+              key={l.id}
+              className={`${l.id === cur?.id ? 'cur' : ''} ${dragOver === i && dragFrom !== i ? 'drop' : ''} ${l.enabled ? '' : 'off'}`}
+              draggable
+              title={t('lt.rowTip')}
+              onClick={() => p.setActive(l.id)}
+              onDoubleClick={() => p.openSettings(l.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                p.setActive(l.id);
+                setMenu({ x: e.clientX, y: e.clientY, id: l.id });
+              }}
+              onDragStart={(e) => {
+                setDragFrom(i);
+                e.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(i);
+              }}
+              onDragEnd={() => {
+                setDragFrom(null);
+                setDragOver(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragFrom !== null && dragFrom !== i) p.move(dragFrom, i);
+                setDragFrom(null);
+                setDragOver(null);
+              }}
+            >
+              <td className="order">{i + 1}</td>
+              <td className="name">
+                <span className="swatch" style={{ background: l.color }} /> <span className="nm">{l.name}</span>
+              </td>
+              <td onClick={(e) => e.stopPropagation()}>
+                <select
+                  className="mode"
+                  title={t(`mode.${l.mode}` as Key)}
+                  value={l.mode}
+                  onChange={(e) => {
+                    p.setActive(l.id);
+                    patch(l.id, { mode: e.target.value as Layer['mode'], air: e.target.value === 'line' });
+                  }}
+                >
+                  <option value="line">{t('mode.short.line')}</option>
+                  <option value="fill">{t('mode.short.fill')}</option>
+                  <option value="image">{t('mode.short.image')}</option>
+                </select>
+              </td>
+              <td className="sp">
+                {l.speed} · {l.power}%{l.passes > 1 ? ` ×${l.passes}` : ''}
+              </td>
+              <td onClick={(e) => e.stopPropagation()}>
+                <input type="checkbox" checked={l.enabled} title={t('lt.outputTip')} onChange={(e) => patch(l.id, { enabled: e.target.checked })} />
+              </td>
+              <td onClick={(e) => e.stopPropagation()}>
+                <button className={`eye ${l.hidden ? 'off' : ''}`} title={t('lt.showTip')} onClick={() => patch(l.id, { hidden: !l.hidden })}>
+                  {l.hidden ? '◌' : '👁'}
+                </button>
+              </td>
+              <td onClick={(e) => e.stopPropagation()}>
+                <input type="checkbox" checked={!!l.air} title={l.air && !p.airAssist ? t('lp.airOffTip') : t('lp.air')} onChange={(e) => patch(l.id, { air: e.target.checked })} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {cur && (
+        <div className="layer-quick">
+          <div className="row">
+            <span className="swatch" style={{ background: cur.color }} />
+            <b className="nm">{cur.name}</b>
+            <span className="spacer" />
+            <button onClick={() => p.openSettings(cur.id)}>⚙ {t('lt.settings')}</button>
+          </div>
+          <div className="grid4">
+            <label>{t('lp.speed')}</label>
+            <NumField value={cur.speed} min={1} step={100} onCommit={(v) => patch(cur.id, { speed: Math.max(1, v) })} />
+            <label>{t('lp.power')}</label>
+            <NumField value={cur.power} min={0} step={1} onCommit={(v) => patch(cur.id, { power: Math.min(100, Math.max(0, v)) })} />
+            <label>{t('lp.passes')}</label>
+            <NumField value={cur.passes} min={1} step={1} onCommit={(v) => patch(cur.id, { passes: Math.max(1, Math.floor(v)) })} />
+            {cur.mode !== 'line' ? (
+              <>
+                <label>{t('lt.interval')}</label>
+                <NumField value={cur.lineInterval} min={0.03} step={0.01} onCommit={(v) => patch(cur.id, { lineInterval: Math.max(0.03, v) })} />
+              </>
+            ) : (
+              <>
+                <label>{t('lp.kerf')}</label>
+                <NumField value={cur.kerf ?? 0} min={0} step={0.01} onCommit={(v) => patch(cur.id, { kerf: Math.min(2, Math.max(0, v)) })} />
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      <div className="muted">{t('lt.hint')}</div>
+      {menu && (() => {
+        const l = layers.find((x) => x.id === menu.id);
+        return l ? <PopupMenu items={rowMenu(l)} x={menu.x} y={menu.y} onClose={() => setMenu(null)} /> : null;
+      })()}
+    </div>
+  );
+}

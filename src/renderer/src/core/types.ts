@@ -31,8 +31,10 @@ export interface Layer {
   /** Overscan past each scan line so the speed is steady (mm) */
   overscan: number;
   bidirectional: boolean;
-  /** Skip this layer when running/exporting */
+  /** Skip this layer when running/exporting ("Output") */
   enabled: boolean;
+  /** Not drawn in the workspace and not selectable ("Show" off); still runs when enabled */
+  hidden?: boolean;
   /** Air assist on while this layer runs (M8/M9; only when the machine has it) */
   air?: boolean;
   /** Beam width to compensate on closed cut paths (mm); 0 = off. Line mode only */
