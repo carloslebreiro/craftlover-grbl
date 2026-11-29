@@ -105,6 +105,8 @@ ipcMain.handle('grbl:fire', (_e, on: boolean, s: number, maxS = 0) => (on ? grbl
 const DIALOG_TEXT = {
   en: { graphics: 'Graphics & vectors', all: 'All files', project: 'CraftLover GRBL project', library: 'Material library' },
   vi: { graphics: 'Hình & vector', all: 'Tất cả', project: 'Dự án CraftLover GRBL', library: 'Thư viện vật liệu' },
+  es: { graphics: 'Gráficos y vectores', all: 'Todos los archivos', project: 'Proyecto CraftLover GRBL', library: 'Biblioteca de materiales' },
+  de: { graphics: 'Grafiken & Vektoren', all: 'Alle Dateien', project: 'CraftLover GRBL-Projekt', library: 'Materialbibliothek' },
 } as const;
 let uiLang: keyof typeof DIALOG_TEXT = 'en';
 const dt = () => DIALOG_TEXT[uiLang];

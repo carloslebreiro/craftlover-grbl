@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { en, type Key } from './en';
 import { vi } from './vi';
+import { es } from './es';
+import { de } from './de';
 
 export type { Key };
 
@@ -10,12 +12,15 @@ export type { Key };
  *   2. register it in `DICTS` and `LANGS` below.
  * Missing keys fall back to English.
  */
-const DICTS = { en, vi } as const;
+const DICTS = { en, vi, es, de } as const;
 export type Lang = keyof typeof DICTS;
 
 export const LANGS: { id: Lang; name: string }[] = [
   { id: 'en', name: 'English' },
   { id: 'vi', name: 'Tiếng Việt' },
+  // Machine-drafted translations, marked beta until a native speaker has reviewed them
+  { id: 'es', name: 'Español (beta)' },
+  { id: 'de', name: 'Deutsch (beta)' },
 ];
 
 function initialLang(): Lang {
@@ -25,7 +30,14 @@ function initialLang(): Lang {
   } catch {
     /* storage unavailable */
   }
-  return 'en'; // English is the default for everyone
+  // First run: follow the system language when we have it, else English
+  try {
+    const sys = (navigator.languages?.[0] ?? navigator.language ?? '').toLowerCase().split('-')[0];
+    if (sys in DICTS) return sys as Lang;
+  } catch {
+    /* no navigator */
+  }
+  return 'en';
 }
 
 let lang: Lang = initialLang();
