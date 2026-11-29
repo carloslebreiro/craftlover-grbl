@@ -12,7 +12,22 @@ export interface Raster {
 
 /** Layer/size parameters that change the sampled result (geometry is handled by identity). */
 function paramKey(item: Item, layer: Layer) {
-  return [item.w, item.h, item.srcW, item.srcH, layer.lineInterval, layer.dither, layer.threshold, layer.minPower, layer.power, layer.mode].join('|');
+  return [
+    item.w,
+    item.h,
+    item.srcW,
+    item.srcH,
+    layer.lineInterval,
+    layer.dither,
+    layer.threshold,
+    layer.minPower,
+    layer.power,
+    layer.mode,
+    layer.negative,
+    layer.brightness,
+    layer.contrast,
+    layer.gamma,
+  ].join('|');
 }
 
 /**
@@ -87,14 +102,81 @@ function sampleRaster(item: Item, layer: Layer): Raster {
   const rgba = ctx.getImageData(0, 0, cols, rows).data;
   const g = new Float32Array(cols * rows);
   for (let j = 0, i = 0; j < g.length; j++, i += 4) g[j] = rgba[i] / 255; // 0 = black, 1 = white
+  return { cols, rows, data: grayToPower(g, cols, rows, layer), px: item.w / cols, py: item.h / rows };
+}
+
+/** Image adjustments of an image layer on gray levels (0 = black, 1 = white), in place. */
+export function adjustGray(g: Float32Array, layer: Pick<Layer, 'negative' | 'brightness' | 'contrast' | 'gamma'>) {
+  const b = (layer.brightness ?? 0) / 200;
+  const c = Math.max(-100, Math.min(100, layer.contrast ?? 0)) / 100;
+  const f = c >= 0 ? 1 / Math.max(0.01, 1 - c * 0.99) : 1 + c;
+  const gm = Math.max(0.2, Math.min(5, layer.gamma ?? 1));
+  if (!layer.negative && !b && !c && gm === 1) return g;
+  for (let j = 0; j < g.length; j++) {
+    let v = layer.negative ? 1 - g[j] : g[j];
+    v = (v - 0.5) * f + 0.5 + b;
+    v = Math.min(1, Math.max(0, v));
+    if (gm !== 1) v = Math.pow(v, 1 / gm);
+    g[j] = v;
+  }
+  return g;
+}
+
+/** Error-diffusion kernels: [dx, dy, weight] for a left-to-right row, and the divisor */
+const KERNELS: Record<string, { k: [number, number, number][]; div: number }> = {
+  floyd: { k: [[1, 0, 7], [-1, 1, 3], [0, 1, 5], [1, 1, 1]], div: 16 },
+  jarvis: {
+    k: [[1, 0, 7], [2, 0, 5], [-2, 1, 3], [-1, 1, 5], [0, 1, 7], [1, 1, 5], [2, 1, 3], [-2, 2, 1], [-1, 2, 3], [0, 2, 5], [1, 2, 3], [2, 2, 1]],
+    div: 48,
+  },
+  stucki: {
+    k: [[1, 0, 8], [2, 0, 4], [-2, 1, 2], [-1, 1, 4], [0, 1, 8], [1, 1, 4], [2, 1, 2], [-2, 2, 1], [-1, 2, 2], [0, 2, 4], [1, 2, 2], [2, 2, 1]],
+    div: 42,
+  },
+  // Atkinson spreads only 3/4 of the error: crisper, with more contrast
+  atkinson: { k: [[1, 0, 1], [2, 0, 1], [-1, 1, 1], [0, 1, 1], [1, 1, 1], [0, 2, 1]], div: 8 },
+};
+
+const BAYER8 = (() => {
+  const m = [[0]];
+  let n = 1;
+  let cur = m;
+  while (n < 8) {
+    const next: number[][] = [];
+    for (let y = 0; y < n * 2; y++) {
+      next.push([]);
+      for (let x = 0; x < n * 2; x++) {
+        const q = [0, 2, 3, 1][(y >= n ? 2 : 0) + (x >= n ? 1 : 0)];
+        next[y].push(4 * cur[y % n][x % n] + q);
+      }
+    }
+    cur = next;
+    n *= 2;
+  }
+  return cur;
+})();
+
+/**
+ * Gray levels (0 = black, 1 = white, row 0 on top) → laser power per dot (0..1 of the layer
+ * power), with the layer's image adjustments and dithering. Fill layers are plain black/white.
+ */
+export function grayToPower(g: Float32Array, cols: number, rows: number, layer: Layer): Float32Array {
   const data = new Float32Array(cols * rows);
+  if (layer.mode === 'image') adjustGray(g, layer);
   const mode = layer.mode === 'fill' ? 'threshold' : layer.dither;
   const minF = Math.min(1, layer.minPower / Math.max(1, layer.power));
 
   if (mode === 'threshold') {
     const th = layer.mode === 'fill' ? 0.5 : layer.threshold / 255;
     for (let j = 0; j < g.length; j++) data[j] = g[j] < th ? 1 : 0;
-  } else if (mode === 'floyd') {
+  } else if (mode === 'ordered') {
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < cols; x++) {
+        const j = y * cols + x;
+        data[j] = g[j] < (BAYER8[y % 8][x % 8] + 0.5) / 64 ? 1 : 0;
+      }
+  } else if (KERNELS[mode]) {
+    const { k, div } = KERNELS[mode];
     const buf = Float32Array.from(g);
     for (let y = 0; y < rows; y++) {
       // Serpentine scan to reduce directional artefacts
@@ -106,12 +188,10 @@ function sampleRaster(item: Item, layer: Layer): Raster {
         const v = old < 0.5 ? 0 : 1;
         data[j] = v === 0 ? 1 : 0;
         const err = old - v;
-        const dx = ltr ? 1 : -1;
-        if (x + dx >= 0 && x + dx < cols) buf[j + dx] += (err * 7) / 16;
-        if (y + 1 < rows) {
-          if (x - dx >= 0 && x - dx < cols) buf[j + cols - dx] += (err * 3) / 16;
-          buf[j + cols] += (err * 5) / 16;
-          if (x + dx >= 0 && x + dx < cols) buf[j + cols + dx] += (err * 1) / 16;
+        for (const [kx, ky, w] of k) {
+          const xx = x + (ltr ? kx : -kx);
+          const yy = y + ky;
+          if (xx >= 0 && xx < cols && yy < rows) buf[yy * cols + xx] += (err * w) / div;
         }
       }
     }
@@ -122,7 +202,7 @@ function sampleRaster(item: Item, layer: Layer): Raster {
       data[j] = dark < 0.02 ? 0 : minF + (1 - minF) * dark;
     }
   }
-  return { cols, rows, data, px: item.w / cols, py: item.h / rows };
+  return data;
 }
 
 export const rasterize = createRasterCache(sampleRaster);

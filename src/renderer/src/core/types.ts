@@ -8,7 +8,7 @@ export interface Pt {
 export type Polyline = Pt[];
 
 export type LayerMode = 'line' | 'fill' | 'image';
-export type DitherMode = 'threshold' | 'floyd' | 'grayscale';
+export type DitherMode = 'threshold' | 'floyd' | 'grayscale' | 'atkinson' | 'jarvis' | 'stucki' | 'ordered';
 
 export interface Layer {
   id: string;
@@ -43,6 +43,21 @@ export interface Layer {
   outline?: boolean;
   /** Scan offset (mm) forced for this layer instead of the machine table (scan-offset test cells) */
   scanOffset?: number;
+  /** Tool layer (T1/T2): drawn and editable, never sent to the machine */
+  toolLayer?: boolean;
+  /** Line mode: holding tabs (uncut gaps) per closed shape, and their width (mm) */
+  tabCount?: number;
+  tabWidth?: number;
+  /** Fill mode: scan angle (degrees, 0 = along X) */
+  scanAngle?: number;
+  /** Fill mode: a second pass at 90° to the first */
+  crossHatch?: boolean;
+  /** Image mode: engrave the light parts instead of the dark ones */
+  negative?: boolean;
+  /** Image mode adjustments: brightness and contrast −100..100, gamma 0.2..5 (1 = unchanged) */
+  brightness?: number;
+  contrast?: number;
+  gamma?: number;
 }
 
 export interface Bitmap {
@@ -103,6 +118,8 @@ export interface Item {
   copies: Copies;
   /** Per-object settings that replace the layer's (used by material-test cells) */
   override?: LayerOverride;
+  /** Locked: can be selected, but not moved, resized, rotated or deleted */
+  locked?: boolean;
 }
 
 export interface LayerOverride {
@@ -192,5 +209,13 @@ export interface MaterialPreset {
   air?: boolean;
   kerf?: number;
   outline?: boolean;
+  tabCount?: number;
+  tabWidth?: number;
+  scanAngle?: number;
+  crossHatch?: boolean;
+  negative?: boolean;
+  brightness?: number;
+  contrast?: number;
+  gamma?: number;
   notes: string;
 }

@@ -418,8 +418,11 @@ export function ItemPanel({
             ))}
         </select>
       </div>
+      <label className="chk row" title={t('lock.tip')}>
+        <input type="checkbox" checked={!!item.locked} onChange={(e) => patch({ locked: e.target.checked || undefined })} /> 🔒 {t('lock.lock')}
+      </label>
       <div className="row wrap">
-        <button onClick={() => patch({ w: item.srcW, h: item.srcH })}>{t('item.origSize')}</button>
+        <button disabled={item.locked} onClick={() => patch({ w: item.srcW, h: item.srcH })}>{t('item.origSize')}</button>
         {item.text && (
           <button onClick={() => onEditText(item)} title={t('item.editTextTip')}>
             ✎ {t('item.editText')}

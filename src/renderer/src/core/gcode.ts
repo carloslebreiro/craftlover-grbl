@@ -3,6 +3,7 @@ import { anchorPoint, copyOffsets, isEmpty, itemsBounds, optimizeOrder, placedPa
 import { rasterize, type Raster } from './raster';
 import { kerfOffset } from './kerf';
 import { scanOffsetFor } from './scanOffset';
+import { addTabs } from './designTools';
 
 const f = (n: number) => {
   const s = n.toFixed(3);
@@ -11,8 +12,35 @@ const f = (n: number) => {
 
 /** Objects that actually take part in a job: on an existing, enabled layer. */
 export function activeItems(items: Item[], layers: Layer[]): Item[] {
-  const on = new Set(layers.filter((l) => l.enabled).map((l) => l.id));
+  // Tool layers (T1/T2) never run
+  const on = new Set(layers.filter((l) => l.enabled && !l.toolLayer).map((l) => l.id));
   return items.filter((i) => on.has(i.layerId));
+}
+
+/** A vector object turned by `angle` degrees around its own centre (cached, so its raster is too). */
+const turned = new WeakMap<object, Map<string, Item>>();
+function rotatedVector(it: Item, angle: number): Item {
+  let m = turned.get(it.paths!);
+  if (!m) turned.set(it.paths!, (m = new Map()));
+  const k = [angle.toFixed(3), it.w, it.h, it.srcW, it.srcH].join('|');
+  const hit = m.get(k);
+  if (hit) return hit;
+  if (m.size > 8) m.clear();
+  const t = (angle * Math.PI) / 180;
+  const cos = Math.cos(t);
+  const sin = Math.sin(t);
+  const rot = placedPaths(it, { x: -it.w / 2, y: -it.h / 2 }).map((pl) => pl.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos })));
+  const b = rot.reduce((a, pl) => pl.reduce((q, p) => ({ minX: Math.min(q.minX, p.x), minY: Math.min(q.minY, p.y), maxX: Math.max(q.maxX, p.x), maxY: Math.max(q.maxY, p.y) }), a), {
+    minX: Infinity,
+    minY: Infinity,
+    maxX: -Infinity,
+    maxY: -Infinity,
+  });
+  const w = Math.max(0.01, b.maxX - b.minX);
+  const h = Math.max(0.01, b.maxY - b.minY);
+  const r: Item = { ...it, paths: rot.map((pl) => pl.map((p) => ({ x: p.x - b.minX, y: p.y - b.minY }))), srcW: w, srcH: h, w, h };
+  m.set(k, r);
+  return r;
 }
 
 /** Offset applied to the whole job, depending on the origin mode. */
@@ -46,7 +74,7 @@ export function jobBounds(items: Item[], opt: JobOptions): Bounds {
 export function orderedWork(items: Item[], layers: Layer[]) {
   const out: { layer: Layer; items: Item[] }[] = [];
   for (const l of layers) {
-    if (!l.enabled) continue;
+    if (!l.enabled || l.toolLayer) continue;
     const groups = new Map<string, Item[]>();
     for (const it of items) {
       if (it.layerId !== l.id) continue;
@@ -111,16 +139,31 @@ export function generateJob(
     for (let pass = 0; pass < Math.max(1, layer.passes); pass++) {
       if (layer.passes > 1) out.push(`; Pass ${pass + 1}/${layer.passes}`);
       if (layer.mode === 'line') {
-        traceGcode(its, layer, layer.kerf ?? 0);
+        traceGcode(its, layer, layer.kerf ?? 0, true);
       } else {
-        for (const it of its) {
-          const r = raster(it, layer);
-          for (const o of copyOffsets(it)) rasterGcode(r, { x: o.x + off.x, y: o.y + off.y }, layer);
-        }
+        // Fill: scan angle and cross-hatch (a second pass at 90°); images always scan along X
+        const a0 = layer.mode === 'fill' ? (layer.scanAngle ?? 0) : 0;
+        const angles = layer.mode === 'fill' && layer.crossHatch ? [a0, a0 + 90] : [a0];
+        for (const a of angles)
+          for (const it of its) {
+            if (Math.abs(a % 360) < 1e-9 || it.kind !== 'vector' || !it.paths) {
+              const r = raster(it, layer);
+              for (const o of copyOffsets(it)) rasterGcode(r, { x: o.x + off.x, y: o.y + off.y }, layer);
+              continue;
+            }
+            // Rasterize the object turned by −a, then turn every scan line back by +a
+            const rv = rotatedVector(it, -a);
+            const r = raster(rv, layer);
+            const t = (a * Math.PI) / 180;
+            for (const o of copyOffsets(it)) {
+              const c = { x: o.x + off.x + it.w / 2, y: o.y + off.y + it.h / 2 };
+              rasterGcode(r, { x: c.x - rv.w / 2, y: c.y - rv.h / 2 }, layer, { c, cos: Math.cos(t), sin: Math.sin(t) });
+            }
+          }
         // Fill + outline: one more trace along the edges (same speed/power) makes them crisp
         if (layer.mode === 'fill' && layer.outline) {
           out.push('; Outline');
-          traceGcode(its.filter((i) => i.kind === 'vector'), layer, 0);
+          traceGcode(its.filter((i) => i.kind === 'vector'), layer, 0, false);
         }
       }
     }
@@ -128,13 +171,17 @@ export function generateJob(
   }
 
   /** Follow the vector paths of the objects (cut / score / outline). */
-  function traceGcode(its: Item[], layer: Layer, kerf: number) {
+  function traceGcode(its: Item[], layer: Layer, kerf: number, tabs: boolean) {
     const all: Polyline[] = [];
+    const nTabs = tabs ? Math.max(0, Math.round(layer.tabCount ?? 0)) : 0;
     for (const it of its)
       for (const o of copyOffsets(it))
         // Kerf: grow part outlines / shrink holes by half the beam width (per object, so
         // holes are recognised inside their own part)
-        for (const pl of kerfOffset(placedPaths(it, { x: o.x + off.x, y: o.y + off.y }), kerf)) all.push(pl);
+        for (const pl of kerfOffset(placedPaths(it, { x: o.x + off.x, y: o.y + off.y }), kerf))
+          // Holding tabs: leave short uncut gaps so parts stay in the sheet
+          if (nTabs) all.push(...addTabs(pl, nTabs, layer.tabWidth ?? 0.5));
+          else all.push(pl);
     const s = S(layer, 1);
     let first = true;
     for (const pl of optimizeOrder(all, pos)) {
@@ -151,12 +198,23 @@ export function generateJob(
     }
   }
 
-  function rasterGcode(r: Raster, o: Pt, layer: Layer) {
+  /**
+   * Scan a raster placed at `o`. With `rot`, the raster was made from the object turned by −a
+   * around `c`: every point is turned back by +a, so the scan lines run at angle a.
+   */
+  function rasterGcode(r: Raster, o: Pt, layer: Layer, rot?: { c: Pt; cos: number; sin: number }) {
     let dirLTR = true;
     let firstF = true;
     // Bidirectional: the burn lags behind the head, so lines going right land a bit right and
     // lines going left a bit left. Shift every line back by the measured offset to line them up.
     const shift = layer.bidirectional ? (layer.scanOffset ?? scanOffsetFor(m, layer.speed)) : 0;
+    const W = (u: number, v: number): Pt =>
+      rot ? { x: rot.c.x + (u - rot.c.x) * rot.cos - (v - rot.c.y) * rot.sin, y: rot.c.y + (u - rot.c.x) * rot.sin + (v - rot.c.y) * rot.cos } : { x: u, y: v };
+    /** A burn move along the scan line to u (only X changes when not rotated) */
+    const g1 = (u: number, v: number, s: number, feed = '') => {
+      const p = W(u, v);
+      return rot ? `G1 X${f(p.x)} Y${f(p.y)} S${s}${feed}` : `G1 X${f(p.x)} S${s}${feed}`;
+    };
     for (let row = r.rows - 1; row >= 0; row--) {
       // The bottom image row maps to the smallest Y
       const y = o.y + (r.rows - 1 - row + 0.5) * r.py;
@@ -175,10 +233,11 @@ export function generateJob(
       const xL = ox + a * r.px;
       const xR = ox + (b + 1) * r.px;
       // Overscan is shortened at the bed edges so the head never travels past X = 0 / X = bed width
-      const ovL = Math.max(0, Math.min(layer.overscan, xL));
-      const ovR = Math.max(0, Math.min(layer.overscan, m.bedW - xR));
-      g0({ x: ltr ? xL - ovL : xR + ovR, y });
-      out.push(`G1 X${f(ltr ? xL : xR)} S0${firstF ? ` F${layer.speed}` : ''}`);
+      // (turned scan lines keep the full overscan; the travel check still covers them)
+      const ovL = rot ? layer.overscan : Math.max(0, Math.min(layer.overscan, xL));
+      const ovR = rot ? layer.overscan : Math.max(0, Math.min(layer.overscan, m.bedW - xR));
+      g0(W(ltr ? xL - ovL : xR + ovR, y));
+      out.push(g1(ltr ? xL : xR, y, 0, firstF ? ` F${layer.speed}` : ''));
       firstF = false;
       const order = ltr ? range(a, b) : range(a, b).reverse();
       let curS = -1;
@@ -186,16 +245,16 @@ export function generateJob(
       for (const c of order) {
         const s = S(layer, r.data[base + c]);
         const edge = ltr ? ox + (c + 1) * r.px : ox + c * r.px;
-        if (s !== curS && curS >= 0) out.push(`G1 X${f(runEnd)} S${curS}`);
+        if (s !== curS && curS >= 0) out.push(g1(runEnd, y, curS));
         curS = s;
         runEnd = edge;
       }
-      out.push(`G1 X${f(runEnd)} S${curS}`);
+      out.push(g1(runEnd, y, curS));
       const endX = ltr ? xR + ovR : xL - ovL;
-      out.push(`G1 X${f(endX)} S0`);
-      cut.push([{ x: xL - sh, y }, { x: xR - sh, y }]);
+      out.push(g1(endX, y, 0));
+      cut.push([W(xL - sh, y), W(xR - sh, y)]);
       seconds += ((xR - xL + ovL + ovR) / layer.speed) * 60;
-      pos = { x: endX, y };
+      pos = W(endX, y);
       dirLTR = !dirLTR;
     }
   }

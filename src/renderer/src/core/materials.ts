@@ -2,7 +2,29 @@ import type { Layer, MaterialPreset } from './types';
 import { uid } from './geometry';
 
 /** Layer fields that a material preset stores and applies. */
-const SETTINGS = ['mode', 'speed', 'power', 'minPower', 'passes', 'lineInterval', 'dither', 'threshold', 'overscan', 'bidirectional', 'air', 'kerf'] as const;
+const SETTINGS = [
+  'mode',
+  'speed',
+  'power',
+  'minPower',
+  'passes',
+  'lineInterval',
+  'dither',
+  'threshold',
+  'overscan',
+  'bidirectional',
+  'air',
+  'kerf',
+  'outline',
+  'tabCount',
+  'tabWidth',
+  'scanAngle',
+  'crossHatch',
+  'negative',
+  'brightness',
+  'contrast',
+  'gamma',
+] as const;
 
 const ENGRAVE = { minPower: 0, lineInterval: 0.1, dither: 'floyd' as const, threshold: 128, overscan: 2.5, bidirectional: true };
 
@@ -62,7 +84,8 @@ export function normalizePresets(data: unknown): MaterialPreset[] {
   const arr = Array.isArray(data) ? data : Array.isArray((data as { presets?: unknown })?.presets) ? (data as { presets: unknown[] }).presets : null;
   if (!arr) throw new Error('LIBRARY_INVALID');
   const modes = ['line', 'fill', 'image'];
-  const dithers = ['floyd', 'threshold', 'grayscale'];
+  const dithers = ['floyd', 'threshold', 'grayscale', 'atkinson', 'jarvis', 'stucki', 'ordered'];
+  const opt = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
   return arr
     .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
     .map((x) => ({
@@ -84,6 +107,15 @@ export function normalizePresets(data: unknown): MaterialPreset[] {
       bidirectional: x.bidirectional !== false,
       air: x.air === true,
       kerf: Math.min(2, Math.max(0, num(x.kerf, 0))),
+      outline: x.outline === true || undefined,
+      tabCount: opt(x.tabCount, 0, 50),
+      tabWidth: opt(x.tabWidth, 0.05, 10),
+      scanAngle: opt(x.scanAngle, 0, 180),
+      crossHatch: x.crossHatch === true || undefined,
+      negative: x.negative === true || undefined,
+      brightness: opt(x.brightness, -100, 100),
+      contrast: opt(x.contrast, -100, 100),
+      gamma: opt(x.gamma, 0.2, 5),
       notes: str(x.notes),
     }))
     .filter((p) => p.material || p.operation);

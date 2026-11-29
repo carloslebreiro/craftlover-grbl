@@ -7,7 +7,7 @@ import { deleteNode, hitNode, hitSegment, insertNode, itemWithPaths, moveNode, n
 import { t, type Key } from '../i18n';
 
 /** 'goto': the next click on the bed moves the laser head there */
-export type Tool = 'select' | 'node' | 'line' | 'rect' | 'ellipse' | 'polygon' | 'text' | 'goto';
+export type Tool = 'select' | 'node' | 'line' | 'rect' | 'ellipse' | 'polygon' | 'text' | 'goto' | 'measure';
 
 export type NewItem = Omit<Item, 'id' | 'copies'>;
 
@@ -67,13 +67,31 @@ type Drag =
   | { kind: 'rotate'; ids: Set<string>; c: Pt; a0: number }
   | { kind: 'marquee'; start: Pt; additive: boolean }
   | { kind: 'draw'; start: Pt }
+  | { kind: 'measure'; start: Pt }
   | { kind: 'node'; base: Item; wp: Polyline[]; ref: NodeRef; start: Pt; moved: boolean };
 
 interface Overlay {
   marquee?: { a: Pt; b: Pt };
   ghost?: Polyline[];
   rotate?: { c: Pt; angle: number; b: Bounds };
+  /** Measure tool: the line being (or last) measured */
+  measure?: { a: Pt; b: Pt };
 }
+
+/** Measure: Shift keeps the angle to 15° steps */
+const measureEnd = (a: Pt, m: Pt, shift: boolean): Pt => {
+  if (!shift) return m;
+  const d = Math.hypot(m.x - a.x, m.y - a.y);
+  const ang = Math.round(Math.atan2(m.y - a.y, m.x - a.x) / (Math.PI / 12)) * (Math.PI / 12);
+  return { x: a.x + d * Math.cos(ang), y: a.y + d * Math.sin(ang) };
+};
+const measureText = (a: Pt, b: Pt) =>
+  t('measure.info', {
+    len: Math.hypot(b.x - a.x, b.y - a.y).toFixed(2),
+    dx: Math.abs(b.x - a.x).toFixed(2),
+    dy: Math.abs(b.y - a.y).toFixed(2),
+    ang: ((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI).toFixed(1),
+  });
 
 const snap = (v: number, on: boolean) => (on ? Math.round(v * 2) / 2 : v);
 
@@ -123,7 +141,13 @@ export function Workspace(p: Props) {
   }, [size, p.bedW, p.bedH]);
 
   // Switching tools cancels an unfinished pen path
-  useEffect(() => setPen([]), [p.tool]);
+  useEffect(() => {
+    setPen([]);
+    // …and clears the last measurement
+    setOverlay((o) => (o.measure ? {} : o));
+  }, [p.tool]);
+  /** Locked objects can be selected but not moved, resized or rotated */
+  const unlocked = (ids: Set<string>) => new Set([...ids].filter((id) => !p.items.find((i) => i.id === id)?.locked));
 
   const toS = (x: number, y: number) => [view.ox + x * view.scale, size.h - (view.oy + y * view.scale)] as const;
   const toMM = (sx: number, sy: number): Pt => ({ x: (sx - view.ox) / view.scale, y: (size.h - sy - view.oy) / view.scale });
@@ -240,7 +264,9 @@ export function Workspace(p: Props) {
       if (!shown(it)) continue;
       const layer = layerOf(it.layerId);
       const color = layer?.color ?? '#000';
-      ctx.globalAlpha = layer && !layer.enabled ? 0.25 : 1;
+      // Tool layers are never output but stay fully visible (dashed)
+      ctx.globalAlpha = layer && !layer.enabled && !layer.toolLayer ? 0.25 : 1;
+      if (layer?.toolLayer) ctx.setLineDash([6, 4]);
       for (const o of copyOffsets(it)) {
         if (it.kind === 'bitmap' && it.bitmap) {
           const im = getImg(it.bitmap.url, () => setTick((t) => t + 1));
@@ -251,14 +277,20 @@ export function Workspace(p: Props) {
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           placedPaths(it, o).forEach(line);
-          if (layer?.mode === 'fill') {
+          if (layer?.mode === 'fill' && !layer.toolLayer) {
             ctx.fillStyle = color + '55';
             ctx.fill('evenodd');
           }
           ctx.stroke();
         }
       }
+      ctx.setLineDash([]);
       ctx.globalAlpha = 1;
+      if (it.locked) {
+        const [lx, ly] = toS(it.x + it.w, it.y + it.h);
+        ctx.font = '11px system-ui';
+        ctx.fillText('🔒', lx + 2, ly + 4);
+      }
     }
 
     // Toolpath preview
@@ -381,6 +413,47 @@ export function Workspace(p: Props) {
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
       ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
       ctx.setLineDash([]);
+    }
+
+    // Measure tool: the line with its length, X/Y distances and angle
+    if (overlay.measure) {
+      const { a, b } = overlay.measure;
+      const [x0, y0] = toS(a.x, a.y);
+      const [x1, y1] = toS(b.x, b.y);
+      ctx.strokeStyle = '#ffb000';
+      ctx.fillStyle = '#ffb000';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (const [x, y] of [
+        [x0, y0],
+        [x1, y1],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (Math.hypot(x1 - x0, y1 - y0) > 4) {
+        const txt = measureText(a, b);
+        ctx.font = '12px system-ui';
+        const tw = ctx.measureText(txt).width;
+        const tx = (x0 + x1) / 2 + 8;
+        const ty = (y0 + y1) / 2 - 8;
+        ctx.fillStyle = 'rgba(20,22,26,.85)';
+        ctx.fillRect(tx - 4, ty - 13, tw + 8, 18);
+        ctx.fillStyle = '#ffb000';
+        ctx.fillText(txt, tx, ty);
+      }
     }
 
     // Shape being drawn / pen path
@@ -516,6 +589,11 @@ export function Workspace(p: Props) {
       p.onToolDone();
       return;
     }
+    if (p.tool === 'measure') {
+      drag.current = { kind: 'measure', start: m };
+      setOverlay({ measure: { a: m, b: m } });
+      return;
+    }
     if (p.tool === 'node') {
       if (nodeItem) {
         const wp = worldPaths(nodeItem);
@@ -560,13 +638,14 @@ export function Workspace(p: Props) {
       return;
     }
 
-    // Selection box handles
-    if (sb) {
+    // Selection box handles (not when every selected object is locked)
+    const movable = unlocked(selSet);
+    if (sb && movable.size) {
       const [rx, ry] = toS((sb.minX + sb.maxX) / 2, sb.maxY);
       if (Math.hypot(sx - rx, sy - (ry - 26)) < 8) {
         p.onBeginEdit();
         const c = { x: (sb.minX + sb.maxX) / 2, y: (sb.minY + sb.maxY) / 2 };
-        drag.current = { kind: 'rotate', ids: selSet, c, a0: Math.atan2(m.y - c.y, m.x - c.x) };
+        drag.current = { kind: 'rotate', ids: movable, c, a0: Math.atan2(m.y - c.y, m.x - c.x) };
         setOverlay({ rotate: { c, angle: 0, b: sb } });
         return;
       }
@@ -575,7 +654,7 @@ export function Workspace(p: Props) {
         const [hx, hy] = toS(q.x, q.y);
         if (Math.abs(sx - hx) < 7 && Math.abs(sy - hy) < 7) {
           p.onBeginEdit();
-          drag.current = { kind: 'scale', base: p.items, ids: selSet, b: sb, h };
+          drag.current = { kind: 'scale', base: p.items, ids: movable, b: sb, h };
           return;
         }
       }
@@ -593,13 +672,13 @@ export function Workspace(p: Props) {
         p.onSelect(selSet.has(hit.id) ? p.selectedIds.filter((i) => i !== hit.id) : [...p.selectedIds, hit.id]);
         return;
       }
-      const ids = selSet.has(hit.id) ? selSet : new Set([hit.id]);
+      const ids = unlocked(selSet.has(hit.id) ? selSet : new Set([hit.id]));
       if (!selSet.has(hit.id)) p.onSelect([hit.id]);
-      drag.current = { kind: 'move', base: p.items, ids, start: m, moved: false };
+      if (ids.size) drag.current = { kind: 'move', base: p.items, ids, start: m, moved: false };
       return;
     }
     if (sb && m.x >= sb.minX && m.x <= sb.maxX && m.y >= sb.minY && m.y <= sb.maxY && !e.shiftKey) {
-      drag.current = { kind: 'move', base: p.items, ids: selSet, start: m, moved: false };
+      if (movable.size) drag.current = { kind: 'move', base: p.items, ids: movable, start: m, moved: false };
       return;
     }
     drag.current = { kind: 'marquee', start: m, additive: e.shiftKey || e.ctrlKey };
@@ -623,6 +702,8 @@ export function Workspace(p: Props) {
         const poly = p.tool === 'polygon';
         const box = shapeBox(d.start, q, e.shiftKey || poly, poly || e.ctrlKey);
         info = t('st.size', { w: box.w.toFixed(2), h: box.h.toFixed(2) });
+      } else if (d?.kind === 'measure') {
+        info = measureText(d.start, measureEnd(d.start, m, e.shiftKey));
       } else if (d?.kind === 'rotate' && overlay.rotate) {
         info = t('st.angle', { a: overlay.rotate.angle.toFixed(1) });
       }
@@ -672,6 +753,9 @@ export function Workspace(p: Props) {
       }
       case 'marquee':
         setOverlay({ marquee: { a: d.start, b: m } });
+        break;
+      case 'measure':
+        setOverlay({ measure: { a: d.start, b: measureEnd(d.start, m, e.shiftKey) } });
         break;
       case 'node': {
         if (!d.moved && Math.hypot(m.x - d.start.x, m.y - d.start.y) * view.scale < 2) return;
@@ -815,6 +899,7 @@ export function Workspace(p: Props) {
     polygon: 'hint.polygon',
     text: 'hint.text',
     goto: 'hint.goto',
+    measure: 'hint.measure',
   };
 
   return (

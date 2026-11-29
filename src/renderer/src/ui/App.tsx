@@ -28,7 +28,9 @@ import { cleanScanOffsets } from '../core/scanOffset';
 import { applyNestResult, buildNestPlan, DEFAULT_NEST, type NestOptions, type NestPlan } from '../core/nestPlan';
 import { nest, type NestResult } from '../core/nest';
 import { NestDialog } from './NestDialog';
-import { PALETTE, Palette, PropertyBar, ToolBar, type PropertyActions } from './DesignBars';
+import { PALETTE, Palette, PropertyBar, TOOL_LAYERS, ToolBar, type PropertyActions } from './DesignBars';
+import { circularArray, closePaths, gridArray, offsetPaths, removeDuplicates } from '../core/designTools';
+import { CircularArrayDialog, ClosePathsDialog, GridArrayDialog, OffsetDialog, type CircularSpec, type GridSpec, type OffsetSpec } from './ToolDialogs';
 import { clampFireMax } from './Panels';
 import { AirBadge, ConnectionPanel, ConsolePanel, ItemPanel, JobPanel, JogPanel, type SavedPos } from './Panels';
 import { CutSettingsDialog, LayersTable } from './LayersTable';
@@ -314,6 +316,9 @@ export function App() {
   const selSet = new Set(selectedIds);
   const selItems = items.filter((i) => selSet.has(i.id));
   const selected = selItems.length === 1 ? selItems[0] : null;
+  /** Selected objects that may be changed (locked ones stay where they are) */
+  const editSet = new Set(selItems.filter((i) => !i.locked).map((i) => i.id));
+  const [toolDlg, setToolDlg] = useState<'offset' | 'grid' | 'circ' | 'close' | null>(null);
   const patchItem = (id: string, patch: Partial<Item>) => setItems((a) => a.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   // Typing into one layer field collapses into a single undo step
   const patchLayer = (id: string, patch: Partial<Layer>) =>
@@ -402,7 +407,8 @@ export function App() {
     g.push(t('scan.saved', { speed, offset: offset.toFixed(2) }));
   }
   // ---------- Nesting ----------
-  const nestPlan = (o: NestOptions) => buildNestPlan(items, selSet, o, { w: machine.bedW, h: machine.bedH });
+  // Locked objects never move: they stay where they are as obstacles
+  const nestPlan = (o: NestOptions) => buildNestPlan(items, new Set(selItems.filter((i) => !i.locked).map((i) => i.id)), o, { w: machine.bedW, h: machine.bedH });
   function applyNest(plan: NestPlan, r: NestResult) {
     const res = applyNestResult(items, plan, r);
     hist.commit((d) => ({ ...d, items: res.items }));
@@ -607,11 +613,11 @@ export function App() {
   }
 
   function applyTransform(angle: number, fx = false, fy = false) {
-    if (!selItems.length) return;
-    if (fx || fy) setItems((a) => flipItems(a, selSet, fx, fy));
+    if (!editSet.size) return;
+    if (fx || fy) setItems((a) => flipItems(a, editSet, fx, fy));
     else {
-      const b = selBounds(selItems);
-      setItems((a) => rotateItems(a, selSet, angle, { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }));
+      const b = selBounds(selItems.filter((i) => editSet.has(i.id)));
+      setItems((a) => rotateItems(a, editSet, angle, { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }));
     }
   }
 
@@ -635,17 +641,112 @@ export function App() {
   }
 
   const propActions: PropertyActions = {
-    moveTo: (dx, dy) => setItems((a) => moveItems(a, selSet, dx, dy)),
-    resize: (sx, sy, fix) => setItems((a) => scaleItems(a, selSet, fix, sx, sy)),
+    moveTo: (dx, dy) => setItems((a) => moveItems(a, editSet, dx, dy)),
+    resize: (sx, sy, fix) => setItems((a) => scaleItems(a, editSet, fix, sx, sy)),
     rotate: (deg) => applyTransform(deg),
     flip: (h, v) => applyTransform(0, h, v),
-    align: (m, toBed) => setItems((a) => alignItems(a, selSet, m, toBed ? { minX: 0, minY: 0, maxX: machine.bedW, maxY: machine.bedH } : undefined)),
-    distribute: (axis) => setItems((a) => distributeItems(a, selSet, axis)),
+    align: (m, toBed) => setItems((a) => alignItems(a, editSet, m, toBed ? { minX: 0, minY: 0, maxX: machine.bedW, maxY: machine.bedH } : undefined)),
+    distribute: (axis) => setItems((a) => distributeItems(a, editSet, axis)),
     boolean: (op) => booleanSelected(op),
     group: () => groupSelected(),
     ungroup: () => ungroupSelected(),
     nest: () => (selItems.length ? setNestOpen(true) : g.push(t('nest.selectFirst'))),
+    offset: () => (selVectors().length ? setToolDlg('offset') : g.push(t('ofs.selectFirst'))),
+    gridArray: () => selItems.length && setToolDlg('grid'),
+    circularArray: () => selItems.length && setToolDlg('circ'),
+    closePaths: () => (selVectors().length ? setToolDlg('close') : g.push(t('ofs.selectFirst'))),
+    removeDuplicates: () => removeDuplicatesSelected(),
+    toggleLock: () => toggleLock(),
   };
+
+  // ---------- Phase 3 design tools ----------
+  const selVectors = () => selItems.filter((i) => i.kind === 'vector' && i.paths?.length);
+
+  /** Offset: new objects at a distance around the selected shapes, on the same layer */
+  function offsetSelected(s: OffsetSpec) {
+    const made: Item[] = [];
+    for (const it of selVectors()) {
+      const paths = offsetPaths(worldPaths(it), s.dist, s.join, s.dir);
+      if (paths.length) made.push(itemWithPaths({ ...it, id: uid(), name: t('ofs.name', { name: it.name }), override: undefined, locked: undefined }, paths));
+    }
+    setToolDlg(null);
+    if (!made.length) return alert(t('ofs.empty'));
+    const gone = s.deleteOriginal ? new Set(selVectors().filter((i) => !i.locked).map((i) => i.id)) : new Set<string>();
+    setItems((a) => [...a.filter((i) => !gone.has(i.id)), ...made]);
+    setSelectedIds(made.map((i) => i.id));
+  }
+
+  function gridArraySelected(s: GridSpec) {
+    const b = selBounds(selItems);
+    const made = gridArray(selItems, { w: b.maxX - b.minX, h: b.maxY - b.minY }, s.cols, s.rows, s.gapX, s.gapY).map((i) => ({ ...i, locked: undefined }));
+    setToolDlg(null);
+    if (!made.length) return;
+    setItems((a) => [...a, ...made]);
+    setSelectedIds([...selectedIds, ...made.map((i) => i.id)]);
+    g.push(t('arr.done', { n: made.length }));
+  }
+
+  function circularArraySelected(s: CircularSpec) {
+    const made = circularArray(selItems, s.count, s.sweep, { x: s.cx, y: s.cy }, s.rotate, (its, angle, c) =>
+      rotateItems(its, new Set(its.map((i) => i.id)), angle, c),
+    ).map((i) => ({ ...i, locked: undefined }));
+    setToolDlg(null);
+    if (!made.length) return;
+    setItems((a) => [...a, ...made]);
+    setSelectedIds([...selectedIds, ...made.map((i) => i.id)]);
+    g.push(t('arr.done', { n: made.length }));
+  }
+
+  function closePathsSelected(tol: number) {
+    let joined = 0;
+    let closed = 0;
+    const upd = new Map<string, Item>();
+    for (const it of selVectors()) {
+      const r = closePaths(worldPaths(it), tol);
+      if (!r.joined && !r.closed) continue;
+      joined += r.joined;
+      closed += r.closed;
+      upd.set(it.id, itemWithPaths(it, r.paths));
+    }
+    setToolDlg(null);
+    if (upd.size) setItems((a) => a.map((i) => upd.get(i.id) ?? i));
+    g.push(t('cp.done', { joined, closed }));
+  }
+
+  function removeDuplicatesSelected() {
+    // Within the selection, or across every object when nothing is selected
+    const scope = selItems.length ? selItems : items;
+    const r = removeDuplicates(scope);
+    if (!r.removedPaths) return g.push(t('dup.none'));
+    const byId = new Map(r.items.map((i) => [i.id, i]));
+    const inScope = new Set(scope.map((i) => i.id));
+    setItems((a) => a.flatMap((i) => (inScope.has(i.id) ? (byId.has(i.id) ? [byId.get(i.id)!] : []) : [i])));
+    g.push(t('dup.done', { n: r.removedPaths, m: r.removedItems.length }));
+  }
+
+  function toggleLock() {
+    if (!selItems.length) return;
+    const lock = !selItems.every((i) => i.locked);
+    setItems((a) => a.map((i) => (selSet.has(i.id) ? { ...i, locked: lock || undefined } : i)));
+    g.push(t(lock ? 'lock.locked' : 'lock.unlocked', { n: selItems.length }));
+  }
+
+  /** Palette T1/T2: tool layers that are drawn but never run */
+  function pickToolLayer(id: string) {
+    const spec = TOOL_LAYERS.find((x) => x.id === id)!;
+    let layer = layers.find((l) => l.id === id);
+    if (!layer) {
+      layer = { ...baseLayer, id, name: t('layer.tool', { id }), color: spec.color, mode: 'line', speed: 1000, power: 0, enabled: false, toolLayer: true };
+      const nl = layer;
+      setLayers((a) => [...a, nl]);
+    }
+    if (selItems.length) {
+      const vec = selItems.filter((i) => i.kind === 'vector');
+      setItems((a) => a.map((i) => (selSet.has(i.id) && i.kind === 'vector' ? { ...i, layerId: id } : i)));
+      if (vec.length < selItems.length) g.push(t('palette.skipImage', { name: layer.name, n: selItems.length - vec.length }));
+    }
+    setActiveLayerId(id);
+  }
 
   /**
    * Ungroup: every selected vector object is split into its separate shapes (an outline keeps
@@ -724,8 +825,11 @@ export function App() {
 
   function deleteSelected() {
     if (!selItems.length) return;
-    setItems((a) => a.filter((i) => !selSet.has(i.id)));
-    setSelectedIds([]);
+    const locked = selItems.length - editSet.size;
+    if (locked) g.push(t('lock.notDeleted', { n: locked }));
+    if (!editSet.size) return;
+    setItems((a) => a.filter((i) => !editSet.has(i.id)));
+    setSelectedIds(selectedIds.filter((id) => !editSet.has(id)));
   }
 
   function copySelected() {
@@ -923,6 +1027,16 @@ export function App() {
         pickGoto();
         return;
       }
+      if (e.altKey && k === 'm') {
+        e.preventDefault();
+        setTool('measure');
+        return;
+      }
+      if (e.altKey && k === 'o') {
+        e.preventDefault();
+        propActions.offset();
+        return;
+      }
       // Keyboard jog: numeric keypad (8/2/4/6 and the diagonals) or Alt + arrow keys
       const pad: Record<string, [number, number]> = { Numpad8: [0, 1], Numpad2: [0, -1], Numpad4: [-1, 0], Numpad6: [1, 0], Numpad7: [-1, 1], Numpad9: [1, 1], Numpad1: [-1, -1], Numpad3: [1, -1] };
       const arrows: Record<string, [number, number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
@@ -986,7 +1100,7 @@ export function App() {
       if (e.key === 'Delete' && tool !== 'node') deleteSelected();
       else if (mv[e.key]) {
         e.preventDefault();
-        setItems((a) => moveItems(a, selSet, mv[e.key][0], mv[e.key][1]));
+        if (editSet.size) setItems((a) => moveItems(a, editSet, mv[e.key][0], mv[e.key][1]));
       }
     };
     window.addEventListener('keydown', onKey);
@@ -1014,6 +1128,9 @@ export function App() {
       const j = buildJob();
       setPreviewDlg({ lines: j.lines, start: startPoint(jobOpt), initialLine: args[0] !== undefined ? Math.round(j.lines.length * args[0]) : undefined });
     }
+    if (name === 'toolDlg') setToolDlg(args[0]);
+    if (name === 'act') (propActions as unknown as Record<string, () => void>)[args[0]]();
+    if (name === 'toolLayer') pickToolLayer(args[0]);
     if (name === 'jobSet') {
       if (args[0]?.origin) setOriginMode(args[0].origin);
       if (args[0]?.userOrigin) setUserOrigin(args[0].userOrigin);
@@ -1239,8 +1356,8 @@ export function App() {
   const layerMoveItems = (): MenuItem[] =>
     layers.map((l) => ({ label: l.name, swatch: l.color, checked: hasSel && selItems.every((i) => i.layerId === l.id), action: () => pickColor(l.color.toLowerCase()) }));
   const centerOnBed = () => {
-    const b = selBounds(selItems);
-    setItems((a) => moveItems(a, selSet, machine.bedW / 2 - (b.minX + b.maxX) / 2, machine.bedH / 2 - (b.minY + b.maxY) / 2));
+    const b = selBounds(selItems.filter((i) => editSet.has(i.id)));
+    if (editSet.size) setItems((a) => moveItems(a, editSet, machine.bedW / 2 - (b.minX + b.maxX) / 2, machine.bedH / 2 - (b.minY + b.maxY) / 2));
   };
   const menus: { label: string; items: () => MenuItem[] }[] = [
     {
@@ -1305,6 +1422,14 @@ export function App() {
         { label: t('menu.intersect'), action: () => booleanSelected('intersect'), disabled: selItems.length < 2 },
         { sep: true },
         { label: t('menu.nest'), action: () => propActions.nest(), disabled: !hasSel },
+        { sep: true },
+        { label: t('ofs.title'), shortcut: 'Alt+O', action: propActions.offset, disabled: !hasSel },
+        { label: t('arr.gridTitle'), action: propActions.gridArray, disabled: !hasSel },
+        { label: t('arr.circTitle'), action: propActions.circularArray, disabled: !hasSel },
+        { label: t('cp.title'), action: propActions.closePaths, disabled: !hasSel },
+        { label: t('dup.title'), action: removeDuplicatesSelected, disabled: !items.length },
+        { sep: true },
+        { label: hasSel && selItems.every((i) => i.locked) ? t('lock.unlock') : t('lock.lock'), action: toggleLock, disabled: !hasSel },
       ],
     },
     {
@@ -1317,6 +1442,7 @@ export function App() {
         { label: t('tool.ellipse'), shortcut: 'E · Ctrl+E', checked: tool === 'ellipse', action: () => setTool('ellipse') },
         { label: t('tool.polygon'), shortcut: 'P', checked: tool === 'polygon', action: () => setTool('polygon') },
         { label: t('tool.text'), shortcut: 'T · Ctrl+T', checked: tool === 'text', action: () => setTool('text') },
+        { label: t('tool.measure'), shortcut: 'Alt+M', checked: tool === 'measure', action: () => setTool('measure') },
       ],
     },
     {
@@ -1390,6 +1516,8 @@ export function App() {
           { label: t('prop.flipV'), shortcut: 'Ctrl+Shift+V', action: () => applyTransform(0, false, true) },
           { label: t('menu.centerBed'), action: centerOnBed },
           { label: t('menu.nest'), action: () => propActions.nest() },
+          { label: t('ofs.title'), shortcut: 'Alt+O', action: propActions.offset },
+          { label: selItems.every((i) => i.locked) ? t('lock.unlock') : t('lock.lock'), action: toggleLock },
           { sep: true },
           { label: t('zoom.objects'), shortcut: 'F', action: () => zoom('objects') },
         ]
@@ -1447,6 +1575,8 @@ export function App() {
         ['E · Ctrl+E', t('tool.ellipse')],
         ['P', t('tool.polygon')],
         ['T · Ctrl+T', t('tool.text')],
+        ['Alt+M', t('tool.measure')],
+        ['Alt+O', t('ofs.title')],
       ],
     },
     {
@@ -1606,7 +1736,7 @@ export function App() {
             jobFrame={(originMode !== 'absolute' || runSelected) && activeItems(jobItems, layers).length ? jobBounds(activeItems(jobItems, layers), jobOpt) : null}
             preview={job?.preview ?? null}
           />
-          <Palette layers={layers} activeId={activeLayerId} onPick={pickColor} />
+          <Palette layers={layers} activeId={activeLayerId} onPick={pickColor} onTool={pickToolLayer} />
         </div>
         <aside className="side" ref={sideRef}>
           <div className="side-top" style={{ flex: `0 0 ${split * 100}%` }}>
@@ -1744,6 +1874,10 @@ export function App() {
       )}
       {machineOpen && <MachineDialog machine={machine} setMachine={setMachine} onClose={() => setMachineOpen(false)} />}
       {keysOpen && <ShortcutsDialog groups={shortcutGroups} onClose={() => setKeysOpen(false)} />}
+      {toolDlg === 'offset' && <OffsetDialog onOk={offsetSelected} onClose={() => setToolDlg(null)} />}
+      {toolDlg === 'grid' && selB && <GridArrayDialog size={{ w: selB.maxX - selB.minX, h: selB.maxY - selB.minY }} onOk={gridArraySelected} onClose={() => setToolDlg(null)} />}
+      {toolDlg === 'circ' && selB && <CircularArrayDialog center={{ x: (selB.minX + selB.maxX) / 2, y: (selB.minY + selB.maxY) / 2 }} onOk={circularArraySelected} onClose={() => setToolDlg(null)} />}
+      {toolDlg === 'close' && <ClosePathsDialog onOk={closePathsSelected} onClose={() => setToolDlg(null)} />}
       {previewDlg && (
         <PreviewDialog
           lines={previewDlg.lines}

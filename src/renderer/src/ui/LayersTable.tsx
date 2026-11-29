@@ -40,8 +40,16 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
       </div>
       <label title={t('lt.outputTip')}>{t('lt.output')}</label>
       <input type="checkbox" checked={l.enabled} title={t('lt.outputTip')} onChange={(e) => patch({ enabled: e.target.checked })} />
+      {l.toolLayer && <div className="muted small span2">{t('lt.toolLayerTip')}</div>}
       {l.mode === 'line' && (
         <>
+          <label title={t('lp.tabsTip')}>{t('lp.tabs')}</label>
+          <div className="row">
+            <NumField value={l.tabCount ?? 0} min={0} step={1} title={t('lp.tabCount')} onCommit={(v) => patch({ tabCount: Math.max(0, Math.min(50, Math.round(v))) })} />
+            <span className="muted">×</span>
+            <NumField value={l.tabWidth ?? 0.5} min={0.05} step={0.1} title={t('lp.tabWidth')} onCommit={(v) => patch({ tabWidth: Math.min(10, v) })} />
+            <span className="muted">mm</span>
+          </div>
           <label title={t('lp.kerfTip')}>{t('lp.kerf')}</label>
           <div className="row">
             <NumField value={l.kerf ?? 0} min={0} step={0.01} title={t('lp.kerfTip')} onCommit={(v) => patch({ kerf: Math.min(2, v) })} />
@@ -88,6 +96,10 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
         <>
           <label title={t('lp.outlineTip')}>{t('lp.outline')}</label>
           <input type="checkbox" checked={!!l.outline} title={t('lp.outlineTip')} onChange={(e) => patch({ outline: e.target.checked })} />
+          <label title={t('lp.angleTip')}>{t('lp.angle')}</label>
+          <NumField value={l.scanAngle ?? 0} step={15} title={t('lp.angleTip')} onCommit={(v) => patch({ scanAngle: ((((v % 180) + 180) % 180) || 0) })} />
+          <label title={t('lp.crossTip')}>{t('lp.cross')}</label>
+          <input type="checkbox" checked={!!l.crossHatch} title={t('lp.crossTip')} onChange={(e) => patch({ crossHatch: e.target.checked })} />
         </>
       )}
       {l.mode === 'image' && (
@@ -95,9 +107,34 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
           <label>{t('lp.dither')}</label>
           <select value={l.dither} onChange={(e) => patch({ dither: e.target.value as Layer['dither'] })}>
             <option value="floyd">{t('dither.floyd')}</option>
+            <option value="jarvis">{t('dither.jarvis')}</option>
+            <option value="stucki">{t('dither.stucki')}</option>
+            <option value="atkinson">{t('dither.atkinson')}</option>
+            <option value="ordered">{t('dither.ordered')}</option>
             <option value="threshold">{t('dither.threshold')}</option>
             <option value="grayscale">{t('dither.grayscale')}</option>
           </select>
+          <label title={t('lp.negativeTip')}>{t('lp.negative')}</label>
+          <input type="checkbox" checked={!!l.negative} title={t('lp.negativeTip')} onChange={(e) => patch({ negative: e.target.checked })} />
+          <label>{t('lp.brightness')}</label>
+          <div className="row">
+            <input type="range" min={-100} max={100} value={l.brightness ?? 0} onChange={(e) => patch({ brightness: +e.target.value })} />
+            <span className="muted mono">{l.brightness ?? 0}</span>
+          </div>
+          <label>{t('lp.contrast')}</label>
+          <div className="row">
+            <input type="range" min={-100} max={100} value={l.contrast ?? 0} onChange={(e) => patch({ contrast: +e.target.value })} />
+            <span className="muted mono">{l.contrast ?? 0}</span>
+          </div>
+          <label title={t('lp.gammaTip')}>{t('lp.gamma')}</label>
+          <div className="row">
+            <input type="range" min={0.2} max={3} step={0.05} value={l.gamma ?? 1} title={t('lp.gammaTip')} onChange={(e) => patch({ gamma: +e.target.value })} />
+            <span className="muted mono">{(l.gamma ?? 1).toFixed(2)}</span>
+          </div>
+          <label />
+          <button className="tiny" onClick={() => patch({ negative: false, brightness: 0, contrast: 0, gamma: 1 })}>
+            {t('lp.adjustReset')}
+          </button>
           {l.dither === 'threshold' && (
             <>
               <label>{t('lp.threshold')}</label>
@@ -299,10 +336,16 @@ export function LayersTable(p: {
                 </select>
               </td>
               <td className="sp">
-                {l.speed} · {l.power}%{l.passes > 1 ? ` ×${l.passes}` : ''}
+                {l.toolLayer ? <span className="muted">{t('lt.toolLayer')}</span> : `${l.speed} · ${l.power}%${l.passes > 1 ? ` ×${l.passes}` : ''}`}
               </td>
               <td onClick={(e) => e.stopPropagation()}>
-                <input type="checkbox" checked={l.enabled} title={t('lt.outputTip')} onChange={(e) => patch(l.id, { enabled: e.target.checked })} />
+                <input
+                  type="checkbox"
+                  checked={l.enabled && !l.toolLayer}
+                  disabled={l.toolLayer}
+                  title={l.toolLayer ? t('lt.toolLayerTip') : t('lt.outputTip')}
+                  onChange={(e) => patch(l.id, { enabled: e.target.checked })}
+                />
               </td>
               <td onClick={(e) => e.stopPropagation()}>
                 <button className={`eye ${l.hidden ? 'off' : ''}`} title={t('lt.showTip')} onClick={() => patch(l.id, { hidden: !l.hidden })}>

@@ -207,3 +207,8 @@ kbd { background: #16181c; border: 1px solid var(--line); border-bottom-width: 2
 .goto-row .num, .user-origin input { max-width: 80px; }
 .saved-pos input { flex: 1; }
 .saved-pos .muted { white-space: nowrap; font-size: 11px; }
+
+/* ---------- Phase 3: tools ---------- */
+.tool-swatch { background: transparent !important; border: 2px solid; font-weight: 600; }
+.num.bad { border-color: #e5243b; background: #2a1518; }
+.span2 { grid-column: 1 / -1; }
