@@ -93,8 +93,33 @@ export function orderedWork(items: Item[], layers: Layer[]) {
       const it = its[0];
       let layer = it.override ? { ...l, ...it.override } : l;
       const scale = it.powerScale ?? 100;
-      if (scale !== 100) layer = { ...layer, power: Math.max(0, Math.min(100, (layer.power * scale) / 100)) };
+      const scaled = (x: Layer) => (scale !== 100 ? { ...x, power: Math.max(0, Math.min(100, (x.power * scale) / 100)) } : x);
+      layer = scaled(layer);
       out.push({ layer, items: its });
+      // Sub-layers: more operations on the same objects (images take no vector operations)
+      const vec = its.filter((i) => i.kind === 'vector');
+      for (const sub of l.subs ?? []) {
+        if (!sub.enabled || !vec.length) continue;
+        const sl: Layer = scaled({
+          ...l,
+          mode: sub.mode,
+          speed: sub.speed,
+          power: sub.power,
+          passes: sub.passes,
+          lineInterval: sub.lineInterval ?? l.lineInterval,
+          scanAngle: sub.scanAngle ?? 0,
+          crossHatch: false,
+          outline: false,
+          kerf: 0,
+          tabCount: 0,
+          perforate: false,
+          leadIn: 0,
+          overcut: 0,
+          subs: undefined,
+          name: `${l.name} ›`,
+        });
+        out.push({ layer: sl, items: vec });
+      }
     }
   }
   return out;
@@ -159,8 +184,10 @@ export function generateJob(
         // Fill: scan angle and cross-hatch (a second pass at 90°); images always scan along X
         const a0 = layer.mode === 'fill' ? (layer.scanAngle ?? 0) : 0;
         const angles = layer.mode === 'fill' && layer.crossHatch ? [a0, a0 + 90] : [a0];
+        // Fill all at once: every vector object of the layer (copies included) scanned as one
+        const scanItems = layer.mode === 'fill' && layer.fillAll ? fillTogether(its) : its;
         for (const a of angles)
-          for (const it of its) {
+          for (const it of scanItems) {
             if (Math.abs(a % 360) < 1e-9 || it.kind !== 'vector' || !it.paths) {
               const r = raster(it, layer);
               for (const o of copyOffsets(it)) rasterGcode(r, { x: o.x + off.x, y: o.y + off.y }, layer);
@@ -308,6 +335,38 @@ export function generateJob(
   if (endUser.length) out.push('; End G-code (machine settings)', ...endUser);
   out.push('M2');
   return { lines: out, bounds: jobBounds(items, opt), motion: gcodeBounds(out), seconds, preview: { cut, travel } };
+}
+
+/** All vector objects (and their copies) merged into one object, so a fill scans them line by line together */
+const geomIds = new WeakMap<object, number>();
+let nextGeom = 1;
+const geomId = (o: object) => geomIds.get(o) ?? (geomIds.set(o, nextGeom++), nextGeom - 1);
+/** The merged object is cached, so its raster (cached by geometry) is reused between previews */
+const togetherCache = new Map<string, Item>();
+function fillTogether(its: Item[]): Item[] {
+  const vec = its.filter((i) => i.kind === 'vector' && i.paths?.length);
+  if (vec.length < 2 && !vec.some((i) => i.copies.cols * i.copies.rows > 1)) return its;
+  const key = vec.map((i) => [geomId(i.paths!), i.x, i.y, i.w, i.h, i.srcW, i.srcH, i.copies.cols, i.copies.rows, i.copies.gapX, i.copies.gapY].join(',')).join(';');
+  const hit = togetherCache.get(key);
+  if (hit) return [...its.filter((i) => i.kind !== 'vector'), hit];
+  const paths: Polyline[] = [];
+  for (const it of vec) for (const o of copyOffsets(it)) paths.push(...placedPaths(it, o));
+  const pb = paths.reduce((q, pl) => pl.reduce((r, p) => ({ minX: Math.min(r.minX, p.x), minY: Math.min(r.minY, p.y), maxX: Math.max(r.maxX, p.x), maxY: Math.max(r.maxY, p.y) }), q), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
+  const merged: Item = {
+    ...vec[0],
+    id: `${vec[0].id}+all`,
+    paths: paths.map((pl) => pl.map((p) => ({ x: p.x - pb.minX, y: p.y - pb.minY }))),
+    srcW: Math.max(0.01, pb.maxX - pb.minX),
+    srcH: Math.max(0.01, pb.maxY - pb.minY),
+    w: Math.max(0.01, pb.maxX - pb.minX),
+    h: Math.max(0.01, pb.maxY - pb.minY),
+    x: pb.minX,
+    y: pb.minY,
+    copies: { cols: 1, rows: 1, gapX: 0, gapY: 0 },
+  };
+  if (togetherCache.size > 16) togetherCache.clear();
+  togetherCache.set(key, merged);
+  return [...its.filter((i) => i.kind !== 'vector'), merged];
 }
 
 function range(a: number, b: number) {

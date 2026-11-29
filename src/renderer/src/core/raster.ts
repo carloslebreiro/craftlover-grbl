@@ -27,6 +27,9 @@ function paramKey(item: Item, layer: Layer) {
     layer.brightness,
     layer.contrast,
     layer.gamma,
+    layer.halftoneCell,
+    layer.halftoneAngle,
+    item.mask?.id,
   ].join('|');
 }
 
@@ -81,6 +84,17 @@ function sampleRaster(item: Item, layer: Layer): Raster {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(src, 0, 0, cols, rows);
+    // Mask: everything outside the mask shape turns white (not engraved)
+    if (item.mask?.paths.length) {
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.rect(0, 0, cols, rows);
+      for (const pl of item.mask.paths) {
+        pl.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x * cols, rows - p.y * rows) : ctx.lineTo(p.x * cols, rows - p.y * rows)));
+        ctx.closePath();
+      }
+      ctx.fill('evenodd');
+    }
   } else if (item.paths) {
     // Fill vectors with the even-odd rule (holes inside letters stay open)
     const sx = cols / item.srcW;
@@ -178,6 +192,10 @@ export function grayToPower(g: Float32Array, cols: number, rows: number, layer: 
         const j = y * cols + x;
         data[j] = g[j] < (BAYER8[y % 8][x % 8] + 0.5) / 64 ? 1 : 0;
       }
+  } else if (mode === 'halftone' || mode === 'newsprint') {
+    screen(g, data, cols, rows, layer, mode);
+  } else if (mode === 'sketch') {
+    sketch(g, data, cols, rows, layer);
   } else if (KERNELS[mode]) {
     const { k, div } = KERNELS[mode];
     const buf = Float32Array.from(g);
@@ -206,6 +224,51 @@ export function grayToPower(g: Float32Array, cols: number, rows: number, layer: 
     }
   }
   return data;
+}
+
+/**
+ * Halftone: round dots on a screen turned by the screen angle, dot size following the darkness
+ * (the classic newspaper-photo look). Newsprint: parallel lines whose width follows the darkness.
+ * One screen cell is `halftoneCell` mm (default 1 mm), made of several engraving dots.
+ */
+function screen(g: Float32Array, data: Float32Array, cols: number, rows: number, layer: Layer, mode: 'halftone' | 'newsprint') {
+  const iv = Math.max(0.02, layer.lineInterval);
+  const cell = Math.max(2, (layer.halftoneCell ?? 1) / iv);
+  const a = (((layer.halftoneAngle ?? (mode === 'halftone' ? 45 : 0)) % 180) * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      const j = y * cols + x;
+      const dark = 1 - g[j];
+      if (dark < 0.02) continue;
+      const u = (x * cos + y * sin) / cell;
+      const v = (-x * sin + y * cos) / cell;
+      // Spot function: 1 at the cell centre, 0 at its edge; a dot burns where dark > 1 − spot
+      const spot = mode === 'halftone' ? (Math.cos(2 * Math.PI * u) + Math.cos(2 * Math.PI * v)) / 4 + 0.5 : (Math.cos(2 * Math.PI * v) + 1) / 2;
+      data[j] = dark >= 1 - spot ? 1 : 0;
+    }
+}
+
+/**
+ * Sketch: only the edges of the picture (Sobel gradient), like a pencil drawing. The threshold
+ * slider sets how strong an edge must be (lower = more lines).
+ */
+function sketch(g: Float32Array, data: Float32Array, cols: number, rows: number, layer: Layer) {
+  const at = (x: number, y: number) => g[Math.min(rows - 1, Math.max(0, y)) * cols + Math.min(cols - 1, Math.max(0, x))];
+  const mag = new Float32Array(cols * rows);
+  let max = 0;
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      const gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1);
+      const gy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1);
+      const m = Math.hypot(gx, gy);
+      mag[y * cols + x] = m;
+      if (m > max) max = m;
+    }
+  if (!(max > 0)) return;
+  const th = (layer.threshold / 255) * 0.6;
+  for (let j = 0; j < mag.length; j++) data[j] = mag[j] / max > th ? 1 : 0;
 }
 
 export const rasterize = createRasterCache(sampleRaster);

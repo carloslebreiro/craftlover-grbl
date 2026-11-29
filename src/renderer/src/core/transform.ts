@@ -71,8 +71,22 @@ export function transformItem(item: Item, angleDeg: number, flipX = false, flipY
     for (let j = 0, i = 0; j < gray.length; j++, i += 4) gray[j] = data[i];
     const w = W / pxPerMM;
     const h = H / pxPerMM;
+    // The mask turns and flips with the picture (it is stored as fractions of the box)
+    const mask = item.mask
+      ? {
+          id: Math.random().toString(36).slice(2),
+          paths: item.mask.paths.map((pl) =>
+            pl.map((p) => {
+              const x = (p.x * item.w - item.w / 2) * fx;
+              const y = (p.y * item.h - item.h / 2) * fy;
+              return { x: (x * cos - y * sin) / w + 0.5, y: (x * sin + y * cos) / h + 0.5 };
+            }),
+          ),
+        }
+      : undefined;
     return {
       ...item,
+      mask,
       bitmap: { width: W, height: H, gray, url: grayToUrl(gray, W, H) },
       srcW: w,
       srcH: h,

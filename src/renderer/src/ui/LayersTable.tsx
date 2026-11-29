@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Layer } from '../core/types';
+import type { Layer, SubLayer } from '../core/types';
 import { kerfFromMeasurement } from '../core/kerf';
 import { t, type Key } from '../i18n';
 import { NumField } from './DesignBars';
@@ -128,6 +128,8 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
           <NumField value={l.scanAngle ?? 0} step={15} title={t('lp.angleTip')} onCommit={(v) => patch({ scanAngle: ((((v % 180) + 180) % 180) || 0) })} />
           <label title={t('lp.crossTip')}>{t('lp.cross')}</label>
           <input type="checkbox" checked={!!l.crossHatch} title={t('lp.crossTip')} onChange={(e) => patch({ crossHatch: e.target.checked })} />
+          <label title={t('lp.fillAllTip')}>{t('lp.fillAll')}</label>
+          <input type="checkbox" checked={!!l.fillAll} title={t('lp.fillAllTip')} onChange={(e) => patch({ fillAll: e.target.checked })} />
         </>
       )}
       {l.mode === 'image' && (
@@ -144,7 +146,18 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
             <option value="ordered">{t('dither.ordered')}</option>
             <option value="threshold">{t('dither.threshold')}</option>
             <option value="grayscale">{t('dither.grayscale')}</option>
+            <option value="halftone">{t('dither.halftone')}</option>
+            <option value="newsprint">{t('dither.newsprint')}</option>
+            <option value="sketch">{t('dither.sketch')}</option>
           </select>
+          {(l.dither === 'halftone' || l.dither === 'newsprint') && (
+            <>
+              <label title={t('lp.cellTip')}>{t('lp.cell')}</label>
+              <NumField value={l.halftoneCell ?? 1} min={0.2} step={0.1} title={t('lp.cellTip')} onCommit={(v) => patch({ halftoneCell: Math.min(10, Math.max(0.2, v)) })} />
+              <label>{t('lp.cellAngle')}</label>
+              <NumField value={l.halftoneAngle ?? (l.dither === 'halftone' ? 45 : 0)} step={15} onCommit={(v) => patch({ halftoneAngle: ((v % 180) + 180) % 180 })} />
+            </>
+          )}
           <label title={t('lp.negativeTip')}>{t('lp.negative')}</label>
           <input type="checkbox" checked={!!l.negative} title={t('lp.negativeTip')} onChange={(e) => patch({ negative: e.target.checked })} />
           <label>{t('lp.brightness')}</label>
@@ -166,9 +179,9 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
           <button className="tiny" onClick={() => patch({ negative: false, brightness: 0, contrast: 0, gamma: 1 })}>
             {t('lp.adjustReset')}
           </button>
-          {l.dither === 'threshold' && (
+          {(l.dither === 'threshold' || l.dither === 'sketch') && (
             <>
-              <label>{t('lp.threshold')}</label>
+              <label title={l.dither === 'sketch' ? t('lp.sketchTip') : undefined}>{t(l.dither === 'sketch' ? 'lp.sketchLevel' : 'lp.threshold')}</label>
               <input type="range" min={1} max={254} value={l.threshold} onChange={(e) => patch({ threshold: +e.target.value })} />
             </>
           )}
@@ -180,6 +193,49 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
           )}
         </>
       )}
+      {!l.toolLayer && l.mode !== 'image' && <SubLayers l={l} patch={patch} />}
+    </div>
+  );
+}
+
+/** Sub-layers: more operations on the same objects after the layer itself (e.g. fill, then cut the outline) */
+function SubLayers({ l, patch }: { l: Layer; patch: (p: Partial<Layer>) => void }) {
+  const subs = l.subs ?? [];
+  const set = (i: number, p: Partial<SubLayer>) => patch({ subs: subs.map((s, k) => (k === i ? { ...s, ...p } : s)) });
+  const add = () =>
+    patch({
+      subs: [...subs, { id: Math.random().toString(36).slice(2), mode: l.mode === 'fill' ? 'line' : 'fill', speed: l.mode === 'fill' ? 1000 : 6000, power: l.mode === 'fill' ? 60 : 30, passes: 1, enabled: true }],
+    });
+  return (
+    <div className="span2 sub-layers">
+      <div className="row">
+        <b title={t('sub.tip')}>{t('sub.title')}</b>
+        <span className="muted small">{t('sub.tip')}</span>
+      </div>
+      {subs.map((s, i) => (
+        <div key={s.id} className="sub-row">
+          <input type="checkbox" checked={s.enabled} title={t('lt.outputTip')} onChange={(e) => set(i, { enabled: e.target.checked })} />
+          <select value={s.mode} onChange={(e) => set(i, { mode: e.target.value as SubLayer['mode'] })}>
+            <option value="line">{t('mode.line')}</option>
+            <option value="fill">{t('mode.fill')}</option>
+          </select>
+          <NumField value={s.speed} min={1} step={100} title={t('lp.speed')} onCommit={(v) => set(i, { speed: Math.max(1, v) })} />
+          <NumField value={s.power} min={0} step={1} title={t('lp.power')} onCommit={(v) => set(i, { power: Math.min(100, Math.max(0, v)) })} />
+          <NumField value={s.passes} min={1} step={1} title={t('lp.passes')} onCommit={(v) => set(i, { passes: Math.max(1, Math.floor(v)) })} />
+          {s.mode === 'fill' ? (
+            <NumField value={s.lineInterval ?? l.lineInterval} min={0.03} step={0.01} title={t('lp.interval')} onCommit={(v) => set(i, { lineInterval: Math.max(0.03, v) })} />
+          ) : (
+            <span />
+          )}
+          <button className="tiny" title={t('sub.delete')} onClick={() => patch({ subs: subs.filter((_, k) => k !== i) })}>
+            ✕
+          </button>
+        </div>
+      ))}
+      {subs.length > 0 && <div className="muted small">{t('sub.cols')}</div>}
+      <button onClick={add} disabled={subs.length >= 4}>
+        + {t('sub.add')}
+      </button>
     </div>
   );
 }
@@ -192,6 +248,9 @@ export function CutSettingsDialog(p: {
   airAssist: boolean;
   fromLib: (l: Layer) => void;
   toLib: (l: Layer) => void;
+  /** Save this layer's settings as the default for new layers of its colour */
+  saveColorDefault: (l: Layer) => void;
+  hasColorDefault: (color: string) => boolean;
   onClose: () => void;
 }) {
   const [id, setId] = useState(p.initial);
@@ -214,6 +273,10 @@ export function CutSettingsDialog(p: {
             <div className="row wrap">
               <button onClick={() => p.fromLib(l)}>📚 {t('layers.fromLib')}</button>
               <button onClick={() => p.toLib(l)}>⤴ {t('layers.toLib')}</button>
+              <button onClick={() => p.saveColorDefault(l)} title={t('cd.tip')}>
+                <span className="swatch" style={{ background: l.color }} /> {t('cd.save')}
+              </button>
+              {p.hasColorDefault(l.color) && <span className="muted small">✓ {t('cd.has')}</span>}
             </div>
           </div>
         </div>

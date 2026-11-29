@@ -147,18 +147,29 @@ ipcMain.handle('file:openText', async (_e, kind: 'gcode' | 'settings' | 'csv') =
   return { name: path.basename(r.filePaths[0]), text: await readFile(r.filePaths[0], 'utf8') };
 });
 
-ipcMain.handle('file:saveText', async (_e, defaultName: string, text: string, kind: 'gcode' | 'project' | 'settings' = 'gcode') => {
+const SAVE_FILTERS: Record<string, Electron.FileFilter[]> = {
+  gcode: [{ name: 'G-code', extensions: ['gcode', 'nc'] }],
+  settings: [{ name: 'GRBL $$', extensions: ['txt'] }],
+  svg: [{ name: 'SVG', extensions: ['svg'] }],
+  dxf: [{ name: 'DXF', extensions: ['dxf'] }],
+  png: [{ name: 'PNG', extensions: ['png'] }],
+};
+
+ipcMain.handle('file:saveText', async (_e, defaultName: string, text: string, kind: 'gcode' | 'project' | 'settings' | 'svg' | 'dxf' = 'gcode') => {
   const r = await dialog.showSaveDialog(win!, {
     defaultPath: defaultName,
-    filters:
-      kind === 'project'
-        ? [{ name: dt().project, extensions: ['lzr'] }]
-        : kind === 'settings'
-          ? [{ name: 'GRBL $$', extensions: ['txt'] }]
-          : [{ name: 'G-code', extensions: ['gcode', 'nc'] }],
+    filters: kind === 'project' ? [{ name: dt().project, extensions: ['lzr'] }] : (SAVE_FILTERS[kind] ?? SAVE_FILTERS.gcode),
   });
   if (r.canceled || !r.filePath) return false;
   await writeFile(r.filePath, text, 'utf8');
+  return true;
+});
+
+/** Save binary data (a processed image) via a Save dialog */
+ipcMain.handle('file:saveBinary', async (_e, defaultName: string, data: Uint8Array, kind: 'png' = 'png') => {
+  const r = await dialog.showSaveDialog(win!, { defaultPath: defaultName, filters: SAVE_FILTERS[kind] ?? SAVE_FILTERS.png });
+  if (r.canceled || !r.filePath) return false;
+  await writeFile(r.filePath, data);
   return true;
 });
 

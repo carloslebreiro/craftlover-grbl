@@ -280,7 +280,26 @@ export function Workspace(p: Props) {
         if (it.kind === 'bitmap' && it.bitmap) {
           const im = getImg(it.bitmap.url, () => setTick((t) => t + 1));
           const [x, y] = toS(o.x, o.y + it.h);
-          if (im.complete) ctx.drawImage(im, x, y, it.w * view.scale, it.h * view.scale);
+          if (im.complete) {
+            // Masked image: only the part inside the mask is shown (and engraved)
+            if (it.mask?.paths.length) {
+              ctx.save();
+              ctx.beginPath();
+              for (const pl of it.mask.paths) line(pl.map((q) => ({ x: o.x + q.x * it.w, y: o.y + q.y * it.h })));
+              ctx.clip('evenodd');
+            }
+            ctx.drawImage(im, x, y, it.w * view.scale, it.h * view.scale);
+            if (it.mask?.paths.length) {
+              ctx.restore();
+              ctx.strokeStyle = '#ff2fd0';
+              ctx.lineWidth = 1;
+              ctx.setLineDash([4, 3]);
+              ctx.beginPath();
+              for (const pl of it.mask.paths) line(pl.map((q) => ({ x: o.x + q.x * it.w, y: o.y + q.y * it.h })));
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
+          }
         } else {
           ctx.strokeStyle = color;
           ctx.lineWidth = 1.2;

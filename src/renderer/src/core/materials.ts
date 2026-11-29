@@ -29,6 +29,9 @@ const SETTINGS = [
   'brightness',
   'contrast',
   'gamma',
+  'halftoneCell',
+  'halftoneAngle',
+  'fillAll',
 ] as const;
 
 const ENGRAVE = { minPower: 0, lineInterval: 0.1, dither: 'floyd' as const, threshold: 128, overscan: 2.5, bidirectional: true };
@@ -89,7 +92,7 @@ export function normalizePresets(data: unknown): MaterialPreset[] {
   const arr = Array.isArray(data) ? data : Array.isArray((data as { presets?: unknown })?.presets) ? (data as { presets: unknown[] }).presets : null;
   if (!arr) throw new Error('LIBRARY_INVALID');
   const modes = ['line', 'fill', 'image'];
-  const dithers = ['floyd', 'threshold', 'grayscale', 'atkinson', 'jarvis', 'stucki', 'burkes', 'sierra', 'sierraLite', 'ordered'];
+  const dithers = ['floyd', 'threshold', 'grayscale', 'atkinson', 'jarvis', 'stucki', 'burkes', 'sierra', 'sierraLite', 'ordered', 'halftone', 'newsprint', 'sketch'];
   const opt = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
   return arr
     .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
@@ -126,6 +129,9 @@ export function normalizePresets(data: unknown): MaterialPreset[] {
       brightness: opt(x.brightness, -100, 100),
       contrast: opt(x.contrast, -100, 100),
       gamma: opt(x.gamma, 0.2, 5),
+      halftoneCell: opt(x.halftoneCell, 0.2, 10),
+      halftoneAngle: opt(x.halftoneAngle, 0, 180),
+      fillAll: x.fillAll === true || undefined,
       notes: str(x.notes),
     }))
     .filter((p) => p.material || p.operation);

@@ -53,7 +53,8 @@ declare global {
       onFire(cb: (v: { on: boolean }) => void): () => void;
       onStopping(cb: (v: { on: boolean }) => void): () => void;
       openFiles(): Promise<{ name: string; data: Uint8Array }[]>;
-      saveText(name: string, text: string, kind?: 'gcode' | 'project' | 'settings'): Promise<boolean>;
+      saveText(name: string, text: string, kind?: 'gcode' | 'project' | 'settings' | 'svg' | 'dxf'): Promise<boolean>;
+      saveBinary(name: string, data: Uint8Array, kind?: 'png'): Promise<boolean>;
       openText(kind: 'gcode' | 'settings' | 'csv'): Promise<{ name: string; text: string } | null>;
       readSettings(): Promise<Record<string, string>>;
       openProject(): Promise<{ name: string; text: string } | null>;

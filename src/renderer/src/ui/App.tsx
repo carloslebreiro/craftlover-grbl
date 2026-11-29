@@ -32,6 +32,8 @@ import { PALETTE, Palette, PropertyBar, TOOL_LAYERS, ToolBar, type PropertyActio
 import { circularArray, closePaths, filletPaths, gridArray, offsetPaths, removeDuplicates } from '../core/designTools';
 import { FilletDialog, QrDialog, SmallerDialog, TextPathDialog, VarTextDialog, type QrSpec } from './DesignDialogs';
 import { qrPaths } from '../core/qr';
+import { exportDxf, exportSvg, maskFromShapes } from '../io/exportVec';
+import { rasterize } from '../core/raster';
 import { advanceVars, DEFAULT_VARS, expandVars, hasVars, normalizeVars, type VarState } from '../core/varText';
 import { CircularArrayDialog, ClosePathsDialog, GridArrayDialog, OffsetDialog, type CircularSpec, type GridSpec, type OffsetSpec } from './ToolDialogs';
 import { clampFireMax } from './Panels';
@@ -344,6 +346,14 @@ export function App() {
   /** Text on path: the text object and the path it follows, as they were when the dialog opened */
   const [textPath, setTextPath] = useState<{ text: Item; path: Item; applied: boolean } | null>(null);
   const [snapObjects, setSnapObjects] = useStored('snapObjects', true);
+  /** Default cut settings per colour: new layers of that colour start with them */
+  const [colorDefaults, setColorDefaults] = useStored<Record<string, MaterialPreset>>('colorDefaults', {});
+  const withColorDefault = (l: Layer, keepMode: boolean): Layer => {
+    const d = colorDefaults[l.color.toLowerCase()];
+    if (!d) return l;
+    const s = presetToLayer(normalizePresets([d])[0] ?? d);
+    return { ...l, ...s, mode: keepMode ? l.mode : s.mode ?? l.mode };
+  };
   const [varsRaw, setVarsRaw] = useStored<VarState>('varText', DEFAULT_VARS);
   const vars = normalizeVars(varsRaw);
   const setVars = (v: VarState) => setVarsRaw(normalizeVars(v));
@@ -357,7 +367,7 @@ export function App() {
   const freeColor = (ls: Layer[] = layers) => PALETTE.find((c) => !ls.some((l) => l.color.toLowerCase() === c)) ?? PALETTE[ls.length % PALETTE.length];
 
   function addLayer() {
-    const l: Layer = { ...baseLayer, id: uid(), name: t('layer.new', { n: layers.length + 1 }), color: freeColor(), mode: 'line', speed: 1000, power: 20, air: true };
+    const l: Layer = withColorDefault({ ...baseLayer, id: uid(), name: t('layer.new', { n: layers.length + 1 }), color: freeColor(), mode: 'line', speed: 1000, power: 20, air: true }, false);
     setLayers((a) => [...a, l]);
   }
 
@@ -599,7 +609,7 @@ export function App() {
           power: 20,
           air: mode === 'line',
         };
-        newLayers.push(l);
+        newLayers.push(withColorDefault(l, true));
         return l.id;
       };
       const newItems: Item[] = svg.groups.map((gr) => {
@@ -659,7 +669,7 @@ export function App() {
   function pickColor(color: string) {
     let layer = layers.find((l) => l.color.toLowerCase() === color);
     if (!layer) {
-      layer = { ...baseLayer, id: uid(), name: t('layer.new', { n: layers.length + 1 }), color, mode: 'line', speed: 1000, power: 20, air: true };
+      layer = withColorDefault({ ...baseLayer, id: uid(), name: t('layer.new', { n: layers.length + 1 }), color, mode: 'line', speed: 1000, power: 20, air: true }, false);
       const nl = layer;
       setLayers((a) => [...a, nl]);
     }
@@ -957,6 +967,59 @@ export function App() {
     refreshVarTexts(vars);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [varsKey]);
+
+  // ---------- Phase 8: images and export ----------
+  function saveColorDefault(l: Layer) {
+    const key = l.color.toLowerCase();
+    setColorDefaults({ ...colorDefaults, [key]: presetFromLayer(l, { machine: '', laser: '' }) });
+    g.push(t('cd.saved', { color: key }));
+  }
+  /** Mask the selected image with the selected shape(s): only the inside is engraved */
+  function maskSelected() {
+    const img = selItems.find((i) => i.kind === 'bitmap');
+    const shapes = selItems.filter((i) => i.kind === 'vector' && i.paths);
+    if (!img || !shapes.length) return alert(t('mask.need'));
+    const m = maskFromShapes(img, shapes.flatMap(worldPaths));
+    if (!m) return alert(t('mask.noClosed'));
+    setItems((a) => a.map((i) => (i.id === img.id ? { ...i, mask: { id: uid(), paths: m } } : i)));
+    setSelectedIds([img.id]);
+    g.push(t('mask.done'));
+  }
+  function unmaskSelected() {
+    const ids = new Set(selItems.filter((i) => i.mask).map((i) => i.id));
+    if (!ids.size) return;
+    setItems((a) => a.map((i) => (ids.has(i.id) ? { ...i, mask: undefined } : i)));
+  }
+  async function exportVector(kind: 'svg' | 'dxf') {
+    const its = runSelected && selItems.length ? selItems : items;
+    if (!its.length) return;
+    const base = (projectName ?? 'design').replace(/\.[^.]+$/, '');
+    if (kind === 'svg') return window.laser.saveText(`${base}.svg`, exportSvg(its, layers, machine.bedW, machine.bedH), 'svg');
+    const r = exportDxf(its, layers);
+    if (r.images) g.push(t('exp.dxfImages', { n: r.images }));
+    return window.laser.saveText(`${base}.dxf`, r.text, 'dxf');
+  }
+  /** The selected image as it will be engraved (after adjustments and dithering), as a PNG */
+  async function saveProcessedImage() {
+    const it = selItems.find((i) => i.kind === 'bitmap');
+    const layer = it && layers.find((l) => l.id === it.layerId);
+    if (!it || !layer) return alert(t('img.selectImage'));
+    const r = rasterize(it, layer);
+    const c = document.createElement('canvas');
+    c.width = r.cols;
+    c.height = r.rows;
+    const ctx = c.getContext('2d')!;
+    const img = ctx.createImageData(r.cols, r.rows);
+    for (let j = 0, i = 0; j < r.data.length; j++, i += 4) {
+      const v = Math.round(255 * (1 - r.data[j]));
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    const blob = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/png'));
+    if (!blob) return;
+    await window.laser.saveBinary(`${it.name.replace(/\.[^.]+$/, '')}-${layer.dither}.png`, new Uint8Array(await blob.arrayBuffer()), 'png');
+  }
 
   // ---------- Phase 7 design tools ----------
   function filletSelected(r: number) {
@@ -1323,6 +1386,26 @@ export function App() {
       if (cmd === 'vars') setVars({ ...vars, ...r[0] });
       if (cmd === 'textDlg') setTextAt({ x: 100, y: 100 });
       if (cmd === 'clear') setItems([]);
+      if (cmd === 'mask') maskSelected();
+      if (cmd === 'size') setItems((a) => a.map((i, k) => (k === r[0] ? { ...i, w: r[1], h: r[2] } : i)));
+      if (cmd === 'procUrl') {
+        // The processed (engraved) look of an image, as a PNG data URL
+        const it = items[r[0]];
+        const ras = rasterize(it, layers.find((l) => l.id === it.layerId)!);
+        const c = document.createElement('canvas');
+        c.width = ras.cols;
+        c.height = ras.rows;
+        const ctx = c.getContext('2d')!;
+        const img = ctx.createImageData(ras.cols, ras.rows);
+        for (let j = 0, i = 0; j < ras.data.length; j++, i += 4) {
+          const v = Math.round(255 * (1 - ras.data[j]));
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+          img.data[i + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+        return c.toDataURL('image/png');
+      }
+      if (cmd === 'cutDlg') setCutDlg(r[0]);
     }
     if (name === 'p6') {
       // Phase 6 dialogs: ['p6', 'opt' | 'macro' | 'gs' | 'check' | 'ov', data?]
@@ -1630,6 +1713,9 @@ export function App() {
         { label: t('menu.import'), shortcut: 'Ctrl+I', action: () => importFiles() },
         { label: t('menu.exportGcode'), action: exportGcode, disabled: !items.length },
         { label: t('rf.menu'), action: openGcodeFile, disabled: running },
+        { label: t('exp.svg'), action: () => exportVector('svg'), disabled: !items.length },
+        { label: t('exp.dxf'), action: () => exportVector('dxf'), disabled: !items.length },
+        { label: t('img.save'), action: saveProcessedImage, disabled: !selItems.some((i) => i.kind === 'bitmap') },
         { sep: true },
         { label: t('menu.library'), action: () => setLibDlg({}) },
         { label: t('menu.testGrid'), action: () => setTestOpen(true) },
@@ -1724,6 +1810,9 @@ export function App() {
         { label: t('fil.title'), action: () => setDesignDlg('fillet'), disabled: !hasSel },
         { label: t('tp.title'), action: openTextPath, disabled: selItems.length !== 2 },
         { label: t('qr.title'), action: () => setDesignDlg('qr') },
+        { sep: true },
+        { label: t('mask.menu'), action: maskSelected, disabled: !(selItems.some((i) => i.kind === 'bitmap') && selItems.some((i) => i.kind === 'vector')) },
+        { label: t('mask.remove'), action: unmaskSelected, disabled: !selItems.some((i) => i.mask) },
         { label: t('vt.title'), action: () => setDesignDlg('vars') },
       ],
     },
@@ -2167,6 +2256,8 @@ export function App() {
           airAssist={!!machine.airAssist}
           fromLib={(l) => setLibDlg({ target: l })}
           toLib={(l) => setLibDlg({ draft: presetFromLayer(l, { machine: machine.name, laser: machine.laser }) })}
+          saveColorDefault={saveColorDefault}
+          hasColorDefault={(c) => !!colorDefaults[c.toLowerCase()]}
           onClose={() => setCutDlg(null)}
         />
       )}

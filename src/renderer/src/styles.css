@@ -248,3 +248,12 @@ kbd { background: #16181c; border: 1px solid var(--line); border-bottom-width: 2
 .gs-cal label { color: var(--muted); white-space: nowrap; }
 .gs-cal select, .gs-cal input { width: 100%; min-width: 0; box-sizing: border-box; }
 .chk input[type=checkbox] { flex: 0 0 auto; }
+/* Phase 8: sub-layers */
+.sub-layers { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--line); padding-top: 6px; }
+.sub-layers > .row { align-items: baseline; flex-wrap: wrap; }
+.sub-layers > button { align-self: flex-start; }
+.sub-row { display: grid; grid-template-columns: auto minmax(90px, 1.6fr) repeat(4, minmax(48px, 1fr)) auto; gap: 4px; align-items: center; }
+.sub-row select, .sub-row input.num { width: 100%; min-width: 0; box-sizing: border-box; }
+.sub-row button.tiny { float: none; }
+.modal.cut-settings { max-height: 94vh; }
+.cut-settings-form { overflow-y: auto; }

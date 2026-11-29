@@ -9,7 +9,7 @@ export interface Pt {
 export type Polyline = Pt[];
 
 export type LayerMode = 'line' | 'fill' | 'image';
-export type DitherMode = 'threshold' | 'floyd' | 'grayscale' | 'atkinson' | 'jarvis' | 'stucki' | 'burkes' | 'sierra' | 'sierraLite' | 'ordered';
+export type DitherMode = 'threshold' | 'floyd' | 'grayscale' | 'atkinson' | 'jarvis' | 'stucki' | 'burkes' | 'sierra' | 'sierraLite' | 'ordered' | 'halftone' | 'newsprint' | 'sketch';
 
 export interface Layer {
   id: string;
@@ -66,6 +66,28 @@ export interface Layer {
   brightness?: number;
   contrast?: number;
   gamma?: number;
+  /** Image mode, halftone / newsprint: screen cell size (mm) and angle (degrees) */
+  halftoneCell?: number;
+  halftoneAngle?: number;
+  /** Fill mode: scan every object of the layer together, line by line across all of them
+   *  (fewer, longer scan lines) instead of one object after the other */
+  fillAll?: boolean;
+  /** More operations on the same objects, run after the layer itself (e.g. fill, then cut the outline) */
+  subs?: SubLayer[];
+}
+
+/** An extra operation of a layer on the same objects, with its own mode, speed and power. */
+export interface SubLayer {
+  id: string;
+  mode: 'line' | 'fill';
+  speed: number;
+  power: number;
+  passes: number;
+  enabled: boolean;
+  /** Fill: scan line interval (mm); line: kerf is not applied */
+  lineInterval?: number;
+  /** Fill: scan angle (degrees) */
+  scanAngle?: number;
 }
 
 export interface Bitmap {
@@ -136,6 +158,10 @@ export interface Item {
   priority?: number;
   /** Power scale for this object, % of the layer power (default 100) */
   powerScale?: number;
+  /** Image mask: only the part inside these closed paths is engraved. Coordinates are fractions
+   *  of the object's box (0..1, y up), so the mask follows when the image is moved or resized.
+   *  A new id is given whenever the mask changes (the raster cache keys on it). */
+  mask?: { id: string; paths: Polyline[] };
 }
 
 export interface LayerOverride {
@@ -246,5 +272,8 @@ export interface MaterialPreset {
   brightness?: number;
   contrast?: number;
   gamma?: number;
+  halftoneCell?: number;
+  halftoneAngle?: number;
+  fillAll?: boolean;
   notes: string;
 }
