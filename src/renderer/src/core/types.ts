@@ -8,7 +8,7 @@ export interface Pt {
 export type Polyline = Pt[];
 
 export type LayerMode = 'line' | 'fill' | 'image';
-export type DitherMode = 'threshold' | 'floyd' | 'grayscale' | 'atkinson' | 'jarvis' | 'stucki' | 'ordered';
+export type DitherMode = 'threshold' | 'floyd' | 'grayscale' | 'atkinson' | 'jarvis' | 'stucki' | 'burkes' | 'sierra' | 'sierraLite' | 'ordered';
 
 export interface Layer {
   id: string;
@@ -48,6 +48,13 @@ export interface Layer {
   /** Line mode: holding tabs (uncut gaps) per closed shape, and their width (mm) */
   tabCount?: number;
   tabWidth?: number;
+  /** Line mode: perforation — burn `perfOn` mm, skip `perfOff` mm along the path (off when not set) */
+  perforate?: boolean;
+  perfOn?: number;
+  perfOff?: number;
+  /** Line mode, closed paths: lead-in length from the scrap side, and overcut past the start (mm) */
+  leadIn?: number;
+  overcut?: number;
   /** Fill mode: scan angle (degrees, 0 = along X) */
   scanAngle?: number;
   /** Fill mode: a second pass at 90° to the first */
@@ -79,11 +86,13 @@ export interface Copies {
 
 /** Parameters of a drawn shape, kept so it stays editable (corner radius, sides). */
 export interface ShapeSpec {
-  type: 'rect' | 'ellipse' | 'polygon' | 'line';
+  type: 'rect' | 'ellipse' | 'polygon' | 'star' | 'line';
   /** Rectangle corner radius (mm) */
   radius?: number;
   /** Number of sides of a regular polygon */
   sides?: number;
+  /** Star: inner radius as a fraction of the outer one */
+  inner?: number;
 }
 
 /** How a text object was made, kept so it can be edited again (text, font, size). */
@@ -120,6 +129,10 @@ export interface Item {
   override?: LayerOverride;
   /** Locked: can be selected, but not moved, resized, rotated or deleted */
   locked?: boolean;
+  /** Cut order inside its layer: lower numbers run first (default 0) */
+  priority?: number;
+  /** Power scale for this object, % of the layer power (default 100) */
+  powerScale?: number;
 }
 
 export interface LayerOverride {
@@ -211,6 +224,11 @@ export interface MaterialPreset {
   outline?: boolean;
   tabCount?: number;
   tabWidth?: number;
+  perforate?: boolean;
+  perfOn?: number;
+  perfOff?: number;
+  leadIn?: number;
+  overcut?: number;
   scanAngle?: number;
   crossHatch?: boolean;
   negative?: boolean;

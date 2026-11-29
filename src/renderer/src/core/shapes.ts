@@ -64,6 +64,25 @@ export function polygonPath(sides: number, w: number, h: number): Polyline {
   return pts;
 }
 
+/** Star with `points` tips (one pointing up) and inner radius `inner` × the outer one, fitted to w×h. */
+export function starPath(points: number, inner: number, w: number, h: number): Polyline {
+  const n = Math.max(3, Math.min(64, Math.round(points)));
+  const r = Math.max(0.05, Math.min(0.95, inner));
+  const raw: Pt[] = [];
+  for (let k = 0; k < 2 * n; k++) {
+    const a = Math.PI / 2 + (k / (2 * n)) * Math.PI * 2;
+    const R = k % 2 ? r : 1;
+    raw.push({ x: R * Math.cos(a), y: R * Math.sin(a) });
+  }
+  const minX = Math.min(...raw.map((p) => p.x));
+  const maxX = Math.max(...raw.map((p) => p.x));
+  const minY = Math.min(...raw.map((p) => p.y));
+  const maxY = Math.max(...raw.map((p) => p.y));
+  const pts = raw.map((p) => ({ x: ((p.x - minX) / (maxX - minX)) * w, y: ((p.y - minY) / (maxY - minY)) * h }));
+  pts.push({ ...pts[0] });
+  return pts;
+}
+
 /** Regenerate a shape's paths at the current size (used when the radius / side count changes). */
 export function shapePaths(s: ShapeSpec, w: number, h: number): Polyline[] | null {
   switch (s.type) {
@@ -73,18 +92,26 @@ export function shapePaths(s: ShapeSpec, w: number, h: number): Polyline[] | nul
       return [ellipsePath(w, h)];
     case 'polygon':
       return [polygonPath(s.sides ?? 6, w, h)];
+    case 'star':
+      return [starPath(s.sides ?? 5, s.inner ?? 0.5, w, h)];
   }
   return null;
 }
 
-/** Bounding box of a regular polygon with radius R (vertex up), and the center's position inside it. */
-export function regularPolygonBox(sides: number, R: number) {
+/**
+ * Bounding box of a regular polygon (or a star, with `inner` set) of radius R, vertex up,
+ * and the center's position inside it.
+ */
+export function regularPolygonBox(sides: number, R: number, inner?: number) {
   const n = Math.max(3, Math.min(64, Math.round(sides)));
+  const star = inner !== undefined;
+  const count = star ? 2 * n : n;
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (let k = 0; k < n; k++) {
-    const a = Math.PI / 2 + (k / n) * Math.PI * 2;
-    const x = R * Math.cos(a);
-    const y = R * Math.sin(a);
+  for (let k = 0; k < count; k++) {
+    const a = Math.PI / 2 + (k / count) * Math.PI * 2;
+    const r = star && k % 2 ? R * Math.max(0.05, Math.min(0.95, inner)) : R;
+    const x = r * Math.cos(a);
+    const y = r * Math.sin(a);
     minX = Math.min(minX, x);
     maxX = Math.max(maxX, x);
     minY = Math.min(minY, y);

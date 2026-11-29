@@ -446,6 +446,20 @@ export function ItemPanel({
           <NumField value={item.shape.sides ?? 6} min={3} step={1} onCommit={(v) => reshape({ type: 'polygon', sides: Math.round(v) })} />
         </div>
       )}
+      {item.shape?.type === 'star' && (
+        <div className="grid4">
+          <label>{t('item.points')}</label>
+          <NumField value={item.shape.sides ?? 5} min={3} step={1} onCommit={(v) => reshape({ type: 'star', sides: Math.max(3, Math.min(64, Math.round(v))), inner: (item.shape as { inner?: number }).inner ?? 0.5 })} />
+          <label title={t('item.innerTip')}>{t('item.inner')}</label>
+          <NumField value={Math.round(((item.shape.inner ?? 0.5) * 100))} min={5} step={5} title={t('item.innerTip')} onCommit={(v) => reshape({ type: 'star', sides: (item.shape as { sides?: number }).sides ?? 5, inner: Math.max(0.05, Math.min(0.95, v / 100)) })} />
+        </div>
+      )}
+      <div className="grid4">
+        <label title={t('item.priorityTip')}>{t('item.priority')}</label>
+        <NumField value={item.priority ?? 0} step={1} title={t('item.priorityTip')} onCommit={(v) => patch({ priority: Math.round(v) || undefined })} />
+        <label title={t('item.powerScaleTip')}>{t('item.powerScale')}</label>
+        <NumField value={item.powerScale ?? 100} min={0} step={5} title={t('item.powerScaleTip')} onCommit={(v) => patch({ powerScale: Math.max(0, Math.min(100, v)) === 100 ? undefined : Math.max(0, Math.min(100, v)) })} />
+      </div>
       {item.kind === 'bitmap' && (
         <>
           <h4>{t('item.traceTitle')}</h4>

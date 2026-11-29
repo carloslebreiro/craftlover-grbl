@@ -83,10 +83,25 @@ const TOOLS: { id: Tool; key: string; label: Key; icon: ReactNode }[] = [
   { id: 'ellipse', key: 'E', label: 'tool.ellipse', icon: <ellipse cx="12" cy="12" rx="8" ry="7" /> },
   { id: 'polygon', key: 'P', label: 'tool.polygon', icon: <path d="M12 3l8 6-3 10H7L4 9z" /> },
   { id: 'text', key: 'T', label: 'tool.text', icon: <path d="M5 6V4h14v2M12 4v16M9 20h6" /> },
+  { id: 'trim', key: 'Ctrl+K', label: 'tool.trim', icon: <path d="M6 4a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM6 15a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM8 8l12 9M8 16l12-9" /> },
   { id: 'measure', key: 'Alt+M', label: 'tool.measure', icon: <path d="M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2" /> },
 ];
 
-export function ToolBar({ tool, setTool, sides, setSides }: { tool: Tool; setTool: (t: Tool) => void; sides: number; setSides: (n: number) => void }) {
+export function ToolBar({
+  tool,
+  setTool,
+  sides,
+  setSides,
+  star,
+  setStar,
+}: {
+  tool: Tool;
+  setTool: (t: Tool) => void;
+  sides: number;
+  setSides: (n: number) => void;
+  star: boolean;
+  setStar: (v: boolean) => void;
+}) {
   return (
     <nav className="toolbox">
       {TOOLS.map((tl) => (
@@ -99,7 +114,8 @@ export function ToolBar({ tool, setTool, sides, setSides }: { tool: Tool; setToo
       {tool === 'polygon' && (
         <label className="sides" title={t('tool.sidesTip')}>
           <input type="number" min={3} max={64} value={sides} onChange={(e) => setSides(Math.max(3, Math.min(64, Math.round(+e.target.value) || 3)))} />
-          {t('tool.sides')}
+          {t(star ? 'tool.points' : 'tool.sides')}
+          <button className={`tiny ${star ? 'sel' : ''}`} title={t('tool.starTip')} onClick={() => setStar(!star)}>★</button>
         </label>
       )}
     </nav>
@@ -225,6 +241,7 @@ export function PropertyBar({ sel, b, act }: { sel: Item[]; b: Bounds | null; ac
 export const PALETTE = [
   '#e5243b', '#2f7cf6', '#18a058', '#333333', '#f08a24', '#a239ca', '#00a8a8', '#c7b200', '#e05297', '#7a5230',
   '#1b3a8a', '#7fb800', '#ff5c39', '#5f6b7a', '#00b3e6', '#9e0059', '#2e7d32', '#ffb000', '#6a4cff', '#b33f00',
+  '#8f8f8f', '#d81b60', '#4db6ac', '#795548', '#3949ab', '#c0ca33', '#ef6c00', '#26c6da', '#ab47bc', '#558b2f',
 ];
 
 /** Tool layers: drawn and editable, never sent to the machine (guides, jigs, borders) */

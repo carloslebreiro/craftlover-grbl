@@ -3,7 +3,8 @@ import { anchorPoint, copyOffsets, isEmpty, itemsBounds, optimizeOrder, placedPa
 import { rasterize, type Raster } from './raster';
 import { kerfOffset } from './kerf';
 import { scanOffsetFor } from './scanOffset';
-import { addTabs } from './designTools';
+import { addTabs, isClosed } from './designTools';
+import { leadAndOvercut, perforate } from './cutPaths';
 
 const f = (n: number) => {
   const s = n.toFixed(3);
@@ -75,15 +76,25 @@ export function orderedWork(items: Item[], layers: Layer[]) {
   const out: { layer: Layer; items: Item[] }[] = [];
   for (const l of layers) {
     if (!l.enabled || l.toolLayer) continue;
-    const groups = new Map<string, Item[]>();
+    // Groups: same override, priority and power scale. Lower priority runs first.
+    const groups = new Map<string, { prio: number; its: Item[] }>();
     for (const it of items) {
       if (it.layerId !== l.id) continue;
-      const k = it.override ? JSON.stringify(it.override) : '';
+      const prio = it.priority ?? 0;
+      const scale = it.powerScale ?? 100;
+      const k = `${prio}|${scale}|${it.override ? JSON.stringify(it.override) : ''}`;
       const g = groups.get(k);
-      if (g) g.push(it);
-      else groups.set(k, [it]);
+      if (g) g.its.push(it);
+      else groups.set(k, { prio, its: [it] });
     }
-    for (const [k, its] of groups) out.push({ layer: k ? { ...l, ...its[0].override } : l, items: its });
+    const sorted = [...groups.values()].sort((a, b) => a.prio - b.prio);
+    for (const { its } of sorted) {
+      const it = its[0];
+      let layer = it.override ? { ...l, ...it.override } : l;
+      const scale = it.powerScale ?? 100;
+      if (scale !== 100) layer = { ...layer, power: Math.max(0, Math.min(100, (layer.power * scale) / 100)) };
+      out.push({ layer, items: its });
+    }
   }
   return out;
 }
@@ -170,10 +181,13 @@ export function generateJob(
     out.push('M5 S0');
   }
 
-  /** Follow the vector paths of the objects (cut / score / outline). */
-  function traceGcode(its: Item[], layer: Layer, kerf: number, tabs: boolean) {
+  /** Follow the vector paths of the objects (cut / score / outline). `cutOpts`: tabs, lead-in, overcut, perforation. */
+  function traceGcode(its: Item[], layer: Layer, kerf: number, cutOpts: boolean) {
     const all: Polyline[] = [];
-    const nTabs = tabs ? Math.max(0, Math.round(layer.tabCount ?? 0)) : 0;
+    const nTabs = cutOpts ? Math.max(0, Math.round(layer.tabCount ?? 0)) : 0;
+    const lead = cutOpts ? Math.max(0, layer.leadIn ?? 0) : 0;
+    const over = cutOpts ? Math.max(0, layer.overcut ?? 0) : 0;
+    const perf = cutOpts && layer.perforate ? { on: layer.perfOn ?? 1, off: layer.perfOff ?? 1 } : null;
     for (const it of its)
       for (const o of copyOffsets(it))
         // Kerf: grow part outlines / shrink holes by half the beam width (per object, so
@@ -182,19 +196,37 @@ export function generateJob(
           // Holding tabs: leave short uncut gaps so parts stay in the sheet
           if (nTabs) all.push(...addTabs(pl, nTabs, layer.tabWidth ?? 0.5));
           else all.push(pl);
+    // Closed paths of the layer tell material from scrap (where a lead-in may start)
+    const areas = lead > 0 ? all.filter(isClosed) : [];
     const s = S(layer, 1);
     let first = true;
-    for (const pl of optimizeOrder(all, pos)) {
-      if (pl.length < 2) continue;
+    for (const ordered of optimizeOrder(all, pos)) {
+      if (ordered.length < 2) continue;
+      const pl = lead > 0 || over > 0 ? leadAndOvercut(ordered, lead, over, areas) : ordered;
       g0(pl[0]);
-      let line = `G1 X${f(pl[1].x)} Y${f(pl[1].y)} S${s}`;
-      if (first) line += ` F${layer.speed}`;
-      first = false;
-      out.push(line);
-      for (let k = 2; k < pl.length; k++) out.push(`G1 X${f(pl[k].x)} Y${f(pl[k].y)}`);
-      for (let k = 1; k < pl.length; k++) seconds += (Math.hypot(pl[k].x - pl[k - 1].x, pl[k].y - pl[k - 1].y) / layer.speed) * 60;
-      cut.push(pl);
-      pos = pl[pl.length - 1];
+      const moves = perf ? perforate(pl, perf.on, perf.off) : pl.slice(1).map((p) => ({ p, burn: true }));
+      let curS = -1;
+      let prev = pl[0];
+      let piece: Polyline = [pl[0]];
+      for (const mv of moves) {
+        const sv = mv.burn ? s : 0;
+        let line = `G1 X${f(mv.p.x)} Y${f(mv.p.y)}`;
+        if (sv !== curS) line += ` S${sv}`;
+        if (first) line += ` F${layer.speed}`;
+        first = false;
+        curS = sv;
+        out.push(line);
+        seconds += (Math.hypot(mv.p.x - prev.x, mv.p.y - prev.y) / layer.speed) * 60;
+        // Preview: only the burnt pieces
+        if (mv.burn) piece.push(mv.p);
+        else {
+          if (piece.length > 1) cut.push(piece);
+          piece = [mv.p];
+        }
+        prev = mv.p;
+      }
+      if (piece.length > 1) cut.push(piece);
+      pos = prev;
     }
   }
 

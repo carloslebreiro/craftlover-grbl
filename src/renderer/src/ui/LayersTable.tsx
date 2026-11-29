@@ -50,6 +50,28 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
             <NumField value={l.tabWidth ?? 0.5} min={0.05} step={0.1} title={t('lp.tabWidth')} onCommit={(v) => patch({ tabWidth: Math.min(10, v) })} />
             <span className="muted">mm</span>
           </div>
+          <label title={t('lp.leadInTip')}>{t('lp.leadIn')}</label>
+          <div className="row">
+            <NumField value={l.leadIn ?? 0} min={0} step={0.5} title={t('lp.leadInTip')} onCommit={(v) => patch({ leadIn: Math.max(0, Math.min(10, v)) })} />
+            <span className="muted">mm</span>
+          </div>
+          <label title={t('lp.overcutTip')}>{t('lp.overcut')}</label>
+          <div className="row">
+            <NumField value={l.overcut ?? 0} min={0} step={0.5} title={t('lp.overcutTip')} onCommit={(v) => patch({ overcut: Math.max(0, Math.min(10, v)) })} />
+            <span className="muted">mm</span>
+          </div>
+          <label title={t('lp.perfTip')}>{t('lp.perf')}</label>
+          <div className="row">
+            <input type="checkbox" checked={!!l.perforate} title={t('lp.perfTip')} onChange={(e) => patch({ perforate: e.target.checked, perfOn: l.perfOn ?? 1, perfOff: l.perfOff ?? 1 })} />
+            {l.perforate && (
+              <>
+                <NumField value={l.perfOn ?? 1} min={0.05} step={0.5} title={t('lp.perfOn')} onCommit={(v) => patch({ perfOn: Math.max(0.05, Math.min(100, v)) })} />
+                <span className="muted" title={t('lp.perfOff')}>/</span>
+                <NumField value={l.perfOff ?? 1} min={0.05} step={0.5} title={t('lp.perfOff')} onCommit={(v) => patch({ perfOff: Math.max(0.05, Math.min(100, v)) })} />
+                <span className="muted">mm</span>
+              </>
+            )}
+          </div>
           <label title={t('lp.kerfTip')}>{t('lp.kerf')}</label>
           <div className="row">
             <NumField value={l.kerf ?? 0} min={0} step={0.01} title={t('lp.kerfTip')} onCommit={(v) => patch({ kerf: Math.min(2, v) })} />
@@ -85,7 +107,13 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
       {l.mode !== 'line' && (
         <>
           <label>{t('lp.interval')}</label>
-          <NumField value={l.lineInterval} min={0.03} step={0.01} onCommit={(v) => patch({ lineInterval: Math.max(0.03, v) })} />
+          <div className="row">
+            <NumField value={l.lineInterval} min={0.03} step={0.01} onCommit={(v) => patch({ lineInterval: Math.max(0.03, v) })} />
+            <span className="muted" style={{ whiteSpace: 'nowrap' }}>mm =</span>
+            {/* Same setting as dots per inch */}
+            <NumField value={Math.round(25.4 / l.lineInterval)} min={10} step={10} title={t('lp.dpiTip')} onCommit={(v) => v > 0 && patch({ lineInterval: Math.max(0.03, +(25.4 / v).toFixed(4)) })} />
+            <span className="muted">DPI</span>
+          </div>
           <label>{t('lp.overscan')}</label>
           <NumField value={l.overscan} min={0} step={0.5} onCommit={(v) => patch({ overscan: Math.max(0, v) })} />
           <label title={t('lp.bidirTip')}>{t('lp.bidir')}</label>
@@ -109,6 +137,9 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
             <option value="floyd">{t('dither.floyd')}</option>
             <option value="jarvis">{t('dither.jarvis')}</option>
             <option value="stucki">{t('dither.stucki')}</option>
+            <option value="burkes">{t('dither.burkes')}</option>
+            <option value="sierra">{t('dither.sierra')}</option>
+            <option value="sierraLite">{t('dither.sierraLite')}</option>
             <option value="atkinson">{t('dither.atkinson')}</option>
             <option value="ordered">{t('dither.ordered')}</option>
             <option value="threshold">{t('dither.threshold')}</option>

@@ -18,6 +18,11 @@ const SETTINGS = [
   'outline',
   'tabCount',
   'tabWidth',
+  'perforate',
+  'perfOn',
+  'perfOff',
+  'leadIn',
+  'overcut',
   'scanAngle',
   'crossHatch',
   'negative',
@@ -84,7 +89,7 @@ export function normalizePresets(data: unknown): MaterialPreset[] {
   const arr = Array.isArray(data) ? data : Array.isArray((data as { presets?: unknown })?.presets) ? (data as { presets: unknown[] }).presets : null;
   if (!arr) throw new Error('LIBRARY_INVALID');
   const modes = ['line', 'fill', 'image'];
-  const dithers = ['floyd', 'threshold', 'grayscale', 'atkinson', 'jarvis', 'stucki', 'ordered'];
+  const dithers = ['floyd', 'threshold', 'grayscale', 'atkinson', 'jarvis', 'stucki', 'burkes', 'sierra', 'sierraLite', 'ordered'];
   const opt = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
   return arr
     .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
@@ -110,6 +115,11 @@ export function normalizePresets(data: unknown): MaterialPreset[] {
       outline: x.outline === true || undefined,
       tabCount: opt(x.tabCount, 0, 50),
       tabWidth: opt(x.tabWidth, 0.05, 10),
+      perforate: x.perforate === true || undefined,
+      perfOn: opt(x.perfOn, 0.05, 100),
+      perfOff: opt(x.perfOff, 0.05, 100),
+      leadIn: opt(x.leadIn, 0, 10),
+      overcut: opt(x.overcut, 0, 10),
       scanAngle: opt(x.scanAngle, 0, 180),
       crossHatch: x.crossHatch === true || undefined,
       negative: x.negative === true || undefined,

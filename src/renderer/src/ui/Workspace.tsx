@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Bounds, Item, Layer, Polyline, Pt } from '../core/types';
+import type { Bounds, Item, Layer, Polyline, Pt, ShapeSpec } from '../core/types';
 import { copyOffsets, isEmpty, itemBounds, placedPaths, pathsBounds } from '../core/geometry';
 import { regularPolygonBox, shapePaths } from '../core/shapes';
 import { hitItem, itemTouchesRect, moveItems, rotateItems, scaleItems, selBounds } from './designOps';
 import { deleteNode, hitNode, hitSegment, insertNode, itemWithPaths, moveNode, nodeCount, worldPaths, type NodeRef } from '../core/nodes';
+import { trimPath } from '../core/cutPaths';
 import { t, type Key } from '../i18n';
 
 /** 'goto': the next click on the bed moves the laser head there */
-export type Tool = 'select' | 'node' | 'line' | 'rect' | 'ellipse' | 'polygon' | 'text' | 'goto' | 'measure';
+export type Tool = 'select' | 'node' | 'line' | 'rect' | 'ellipse' | 'polygon' | 'text' | 'goto' | 'measure' | 'trim';
 
 export type NewItem = Omit<Item, 'id' | 'copies'>;
 
@@ -19,6 +20,8 @@ interface Props {
   selectedIds: string[];
   tool: Tool;
   polygonSides: number;
+  /** Polygon tool draws a star with this inner radius ratio (undefined = regular polygon) */
+  polygonStar?: number;
   activeLayer: Layer | undefined;
   onSelect: (ids: string[]) => void;
   /** Record an undo step before a drag starts */
@@ -76,6 +79,8 @@ interface Overlay {
   rotate?: { c: Pt; angle: number; b: Bounds };
   /** Measure tool: the line being (or last) measured */
   measure?: { a: Pt; b: Pt };
+  /** Trim tool: the piece that a click would delete */
+  trim?: Polyline;
 }
 
 /** Measure: Shift keeps the angle to 15° steps */
@@ -144,7 +149,7 @@ export function Workspace(p: Props) {
   useEffect(() => {
     setPen([]);
     // …and clears the last measurement
-    setOverlay((o) => (o.measure ? {} : o));
+    setOverlay((o) => (o.measure || o.trim ? {} : o));
   }, [p.tool]);
   /** Locked objects can be selected but not moved, resized or rotated */
   const unlocked = (ids: Set<string>) => new Set([...ids].filter((id) => !p.items.find((i) => i.id === id)?.locked));
@@ -415,6 +420,17 @@ export function Workspace(p: Props) {
       ctx.setLineDash([]);
     }
 
+    // Trim tool: the piece a click would delete
+    if (overlay.trim && overlay.trim.length > 1) {
+      ctx.strokeStyle = '#ff3b30';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      line(overlay.trim);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     // Measure tool: the line with its length, X/Y distances and angle
     if (overlay.measure) {
       const { a, b } = overlay.measure;
@@ -558,10 +574,12 @@ export function Workspace(p: Props) {
     return { x: snap(m.x, !e.altKey), y: snap(m.y, !e.altKey) };
   };
 
+  const polySpec = (): ShapeSpec => (p.polygonStar !== undefined ? { type: 'star', sides: p.polygonSides, inner: p.polygonStar } : { type: 'polygon', sides: p.polygonSides });
+
   const shapeBox = (a: Pt, b: Pt, square: boolean, fromCenter: boolean) => {
     if (p.tool === 'polygon') {
       // Regular polygon: centered on the start point, radius to the cursor
-      const pb = regularPolygonBox(p.polygonSides, Math.hypot(b.x - a.x, b.y - a.y));
+      const pb = regularPolygonBox(p.polygonSides, Math.hypot(b.x - a.x, b.y - a.y), p.polygonStar);
       return { x: a.x - pb.cx, y: a.y - pb.cy, w: pb.w, h: pb.h };
     }
     let w = Math.abs(b.x - a.x);
@@ -569,6 +587,28 @@ export function Workspace(p: Props) {
     if (square) w = h = Math.max(w, h);
     if (fromCenter) return { x: a.x - w, y: a.y - h, w: 2 * w, h: 2 * h };
     return { x: b.x < a.x ? a.x - w : a.x, y: b.y < a.y ? a.y - h : a.y, w, h };
+  };
+
+  /** Trim tool: the object and path piece under the cursor, cut back to the nearest crossings */
+  const trimAt = (m: Pt) => {
+    const it = topHit(m);
+    if (!it || it.kind !== 'vector' || !it.paths || it.locked) return null;
+    const wp = worldPaths(it);
+    const seg = hitSegment(wp, m, tolMM());
+    if (!seg) return null;
+    const ib = itemBounds(it);
+    const others: Polyline[] = [];
+    let selfIndex = -1;
+    for (const o of p.items) {
+      if (!shown(o) || o.kind !== 'vector' || !o.paths) continue;
+      const ob = itemBounds(o);
+      if (o.id !== it.id && (ob.minX > ib.maxX || ob.maxX < ib.minX || ob.minY > ib.maxY || ob.maxY < ib.minY)) continue;
+      (o.id === it.id ? wp : worldPaths(o)).forEach((pl, i) => {
+        if (o.id === it.id && i === seg.pi) selfIndex = others.length;
+        others.push(pl);
+      });
+    }
+    return { it, r: trimPath(wp, seg.pi, seg.seg, seg.p, others, selfIndex) };
   };
 
   const onDown = (e: React.MouseEvent) => {
@@ -587,6 +627,12 @@ export function Workspace(p: Props) {
     if (p.tool === 'goto') {
       p.onGoto?.(m);
       p.onToolDone();
+      return;
+    }
+    if (p.tool === 'trim') {
+      const c = trimAt(m);
+      setOverlay({});
+      if (c) p.onCommit((items) => (c.r.paths.length ? items.map((i) => (i.id === c.it.id ? itemWithPaths(i, c.r.paths) : i)) : items.filter((i) => i.id !== c.it.id)));
       return;
     }
     if (p.tool === 'measure') {
@@ -709,6 +755,11 @@ export function Workspace(p: Props) {
       }
       p.onCursor(cpt, info);
     }
+    if (p.tool === 'trim' && !d) {
+      const c = trimAt(m);
+      setOverlay(c ? { trim: c.r.removed } : {});
+      return;
+    }
     if (!d) return;
     switch (d.kind) {
       case 'pan':
@@ -772,7 +823,7 @@ export function Workspace(p: Props) {
         const q = drawPt(m, e);
         const poly = p.tool === 'polygon';
         const box = shapeBox(d.start, q, e.shiftKey || poly, poly || e.ctrlKey);
-        const spec = p.tool === 'rect' ? { type: 'rect' as const } : poly ? { type: 'polygon' as const, sides: p.polygonSides } : { type: 'ellipse' as const };
+        const spec: ShapeSpec = p.tool === 'rect' ? { type: 'rect' } : poly ? polySpec() : { type: 'ellipse' };
         const ps = shapePaths(spec, box.w, box.h) ?? [];
         setOverlay({ ghost: ps.map((pl) => pl.map((z) => ({ x: z.x + box.x, y: z.y + box.y }))) });
         break;
@@ -817,10 +868,15 @@ export function Workspace(p: Props) {
       const poly = p.tool === 'polygon';
       const box = shapeBox(d.start, q, e.shiftKey || poly, poly || e.ctrlKey);
       if (box.w < 0.3 || box.h < 0.3) return;
-      const spec = p.tool === 'rect' ? { type: 'rect' as const, radius: 0 } : poly ? { type: 'polygon' as const, sides: p.polygonSides } : { type: 'ellipse' as const };
-      const names = { rect: t('shape.rect'), ellipse: t('shape.ellipse'), polygon: t('shape.polygon', { n: p.polygonSides }) };
+      const spec: ShapeSpec = p.tool === 'rect' ? { type: 'rect', radius: 0 } : poly ? polySpec() : { type: 'ellipse' };
+      const names: Partial<Record<ShapeSpec['type'], string>> = {
+        rect: t('shape.rect'),
+        ellipse: t('shape.ellipse'),
+        polygon: t('shape.polygon', { n: p.polygonSides }),
+        star: t('shape.star', { n: p.polygonSides }),
+      };
       p.onCreate({
-        name: names[spec.type],
+        name: names[spec.type] ?? '',
         kind: 'vector',
         shape: spec,
         paths: shapePaths(spec, box.w, box.h)!,
@@ -900,6 +956,7 @@ export function Workspace(p: Props) {
     text: 'hint.text',
     goto: 'hint.goto',
     measure: 'hint.measure',
+    trim: 'hint.trim',
   };
 
   return (

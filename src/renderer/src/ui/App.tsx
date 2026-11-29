@@ -220,6 +220,7 @@ export function App() {
   const setSelectedId = (id: string | null) => setSelectedIds(id ? [id] : []);
   const [tool, setTool] = useState<Tool>('select');
   const [sides, setSides] = useState(6);
+  const [star, setStar] = useState(false);
   const [activeLayerId, setActiveLayerId] = useState('cut');
   const [textAt, setTextAt] = useState<Pt | null>(null);
   /** Text object being edited in the text dialog */
@@ -1074,6 +1075,7 @@ export function App() {
               e: () => setTool('ellipse'),
               t: () => setTool('text'),
               '`': () => setTool('node'),
+              k: () => setTool('trim'),
               '0': () => zoom('fit'),
               '=': () => zoom('in'),
               '+': () => zoom('in'),
@@ -1442,6 +1444,8 @@ export function App() {
         { label: t('tool.ellipse'), shortcut: 'E · Ctrl+E', checked: tool === 'ellipse', action: () => setTool('ellipse') },
         { label: t('tool.polygon'), shortcut: 'P', checked: tool === 'polygon', action: () => setTool('polygon') },
         { label: t('tool.text'), shortcut: 'T · Ctrl+T', checked: tool === 'text', action: () => setTool('text') },
+        { label: t('tool.star'), checked: tool === 'polygon' && star, action: () => (setStar(true), setTool('polygon')) },
+        { label: t('tool.trim'), shortcut: 'Ctrl+K', checked: tool === 'trim', action: () => setTool('trim') },
         { label: t('tool.measure'), shortcut: 'Alt+M', checked: tool === 'measure', action: () => setTool('measure') },
       ],
     },
@@ -1575,6 +1579,7 @@ export function App() {
         ['E · Ctrl+E', t('tool.ellipse')],
         ['P', t('tool.polygon')],
         ['T · Ctrl+T', t('tool.text')],
+        ['Ctrl+K', t('tool.trim')],
         ['Alt+M', t('tool.measure')],
         ['Alt+O', t('ofs.title')],
       ],
@@ -1708,7 +1713,7 @@ export function App() {
       </header>
 
       <main className="main">
-        <ToolBar tool={tool} setTool={setTool} sides={sides} setSides={setSides} />
+        <ToolBar tool={tool} setTool={setTool} sides={sides} setSides={setSides} star={star} setStar={setStar} />
         <div className="design">
           <PropertyBar sel={selItems} b={selB} act={propActions} />
           <Workspace
@@ -1719,6 +1724,7 @@ export function App() {
             selectedIds={selectedIds}
             tool={tool}
             polygonSides={sides}
+            polygonStar={star ? 0.5 : undefined}
             activeLayer={activeLayer}
             onSelect={setSelectedIds}
             onBeginEdit={hist.checkpoint}
