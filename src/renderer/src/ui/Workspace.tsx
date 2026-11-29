@@ -6,7 +6,8 @@ import { hitItem, itemTouchesRect, moveItems, rotateItems, scaleItems, selBounds
 import { deleteNode, hitNode, hitSegment, insertNode, itemWithPaths, moveNode, nodeCount, worldPaths, type NodeRef } from '../core/nodes';
 import { t, type Key } from '../i18n';
 
-export type Tool = 'select' | 'node' | 'line' | 'rect' | 'ellipse' | 'polygon' | 'text';
+/** 'goto': the next click on the bed moves the laser head there */
+export type Tool = 'select' | 'node' | 'line' | 'rect' | 'ellipse' | 'polygon' | 'text' | 'goto';
 
 export type NewItem = Omit<Item, 'id' | 'copies'>;
 
@@ -32,6 +33,10 @@ interface Props {
   /** Double-click on an object with the select tool (edit text / nodes) */
   onEditItem: (it: Item) => void;
   laserPos: Pt | null;
+  /** Saved user origin, drawn when the job starts from it */
+  userOrigin?: Pt | null;
+  /** Click with the 'goto' tool: move the laser head to this bed position */
+  onGoto?: (p: Pt) => void;
   jobFrame: Bounds | null;
   preview: { cut: Polyline[]; travel: Polyline[] } | null;
   /** Right-click without dragging: open the context menu (the object under the cursor, if any, is selected first) */
@@ -422,6 +427,22 @@ export function Workspace(p: Props) {
     ctx.moveTo(zx, zy);
     ctx.lineTo(zx, zy - 24);
     ctx.stroke();
+    if (p.userOrigin) {
+      const [ux, uy] = toS(p.userOrigin.x, p.userOrigin.y);
+      ctx.strokeStyle = '#8e44ad';
+      ctx.fillStyle = '#8e44ad';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(ux - 9, uy);
+      ctx.lineTo(ux + 9, uy);
+      ctx.moveTo(ux, uy - 9);
+      ctx.lineTo(ux, uy + 9);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ux, uy, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillText(t('ws.userOrigin'), ux + 6, uy + 14);
+    }
     if (p.laserPos) {
       const [lx, ly] = toS(p.laserPos.x, p.laserPos.y);
       ctx.strokeStyle = '#e5243b';
@@ -435,7 +456,7 @@ export function Workspace(p: Props) {
       ctx.stroke();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.items, p.layers, p.selectedIds, p.preview, p.jobFrame, p.laserPos, p.bedW, p.bedH, view, size, tick, overlay, pen, cursor && p.tool === 'line' ? cursor : null, p.tool, node]);
+  }, [p.items, p.layers, p.selectedIds, p.preview, p.jobFrame, p.laserPos, p.userOrigin, p.bedW, p.bedH, view, size, tick, overlay, pen, cursor && p.tool === 'line' ? cursor : null, p.tool, node]);
 
   // ---------- Mouse ----------
   const local = (e: React.MouseEvent) => {
@@ -488,6 +509,11 @@ export function Workspace(p: Props) {
 
     if (p.tool === 'text') {
       p.onTextAt(drawPt(m, e));
+      return;
+    }
+    if (p.tool === 'goto') {
+      p.onGoto?.(m);
+      p.onToolDone();
       return;
     }
     if (p.tool === 'node') {
@@ -788,6 +814,7 @@ export function Workspace(p: Props) {
     ellipse: 'hint.ellipse',
     polygon: 'hint.polygon',
     text: 'hint.text',
+    goto: 'hint.goto',
   };
 
   return (

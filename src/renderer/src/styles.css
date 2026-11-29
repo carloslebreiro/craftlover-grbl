@@ -193,3 +193,17 @@ kbd { background: #16181c; border: 1px solid var(--line); border-bottom-width: 2
 .status .st-sel { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .status .st-machine { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ws-coords .tiny { min-width: 24px; }
+
+/* ---------- Phase 2: preview window, run controls, move panel ---------- */
+.modal.preview-dialog { width: min(1150px, 95vw); height: min(840px, 93vh); }
+.pv-canvas { flex: 1; min-height: 200px; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+.pv-canvas canvas { display: block; }
+.pv-time { align-items: center; }
+.pv-time select { width: auto; }
+.pv-slider { flex: 1; padding: 0; }
+.mono { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pv-stats { gap: 14px; font-size: 12px; }
+.small { font-size: 11px; }
+.goto-row .num, .user-origin input { max-width: 80px; }
+.saved-pos input { flex: 1; }
+.saved-pos .muted { white-space: nowrap; font-size: 11px; }

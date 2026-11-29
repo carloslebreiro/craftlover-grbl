@@ -143,7 +143,10 @@ export interface MachineProfile {
   scanOffsets?: { speed: number; offset: number }[];
 }
 
-export type OriginMode = 'absolute' | 'current';
+/** absolute: design coordinates = work coordinates; current: anchored at the head; user: anchored at a saved point */
+export type OriginMode = 'absolute' | 'current' | 'user';
+/** Where the head goes when the job ends: back to where it started, to X0 Y0, or it stays */
+export type FinishPos = 'start' | 'zero' | 'stay';
 /** The 9 anchor points of the job area, e.g. 'bl' = bottom-left, 'c' = center */
 export type Anchor = 'tl' | 't' | 'tr' | 'l' | 'c' | 'r' | 'bl' | 'b' | 'br';
 
@@ -152,6 +155,10 @@ export interface JobOptions {
   anchor: Anchor;
   /** Current work position of the laser head (used when originMode = 'current') */
   currentPos: Pt;
+  /** Saved user origin (work coordinates), used when originMode = 'user' */
+  userOrigin?: Pt;
+  /** Where the head goes after the job (default: back to the start) */
+  finish?: FinishPos;
 }
 
 export interface Bounds {

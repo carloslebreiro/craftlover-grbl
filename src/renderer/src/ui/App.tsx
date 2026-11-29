@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Anchor, Bounds, Item, JobOptions, Layer, MachineProfile, MaterialPreset, OriginMode, Pt } from '../core/types';
+import type { Anchor, Bounds, FinishPos, Item, JobOptions, Layer, MachineProfile, MaterialPreset, OriginMode, Pt } from '../core/types';
 import { itemBounds, uid } from '../core/geometry';
-import { activeItems, frameGcode, gcodeBounds, generateJob, insideBed, jobBounds } from '../core/gcode';
+import { activeItems, frameGcode, gcodeBounds, generateJob, insideBed, jobBounds, startPoint } from '../core/gcode';
+import { resumeGcode } from '../core/gcodeSim';
+import { PreviewDialog } from './PreviewDialog';
 import { checkMachineTravel } from '../core/limits';
 import { jobTiming, progressPlan } from '../core/gcodeTime';
 import { importSvg } from '../io/svg';
@@ -28,7 +30,7 @@ import { nest, type NestResult } from '../core/nest';
 import { NestDialog } from './NestDialog';
 import { PALETTE, Palette, PropertyBar, ToolBar, type PropertyActions } from './DesignBars';
 import { clampFireMax } from './Panels';
-import { AirBadge, ConnectionPanel, ConsolePanel, ItemPanel, JobPanel, JogPanel } from './Panels';
+import { AirBadge, ConnectionPanel, ConsolePanel, ItemPanel, JobPanel, JogPanel, type SavedPos } from './Panels';
 import { CutSettingsDialog, LayersTable } from './LayersTable';
 import { MachineDialog, ShortcutsDialog } from './MachineDialog';
 import { MenuBar, PopupMenu, TabArea, type MenuItem } from './Menus';
@@ -166,6 +168,32 @@ function useStoredTab(key: string, first: string): [string, (v: string) => void]
   ];
 }
 
+/** A small setting remembered between sessions (JSON in localStorage) */
+function useStored<T>(key: string, first: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    try {
+      const s = localStorage.getItem(key);
+      return s ? (JSON.parse(s) as T) : first;
+    } catch {
+      return first;
+    }
+  });
+  return [
+    v,
+    (x: T) => {
+      setV(x);
+      try {
+        localStorage.setItem(key, JSON.stringify(x));
+      } catch {
+        /* ignore */
+      }
+    },
+  ];
+}
+
+/** Lines GRBL may already hold in its planner and serial buffer when a job is stopped */
+const RESUME_BACKOFF = 20;
+
 const fmtTime = (s: number) => {
   const m = Math.floor(s / 60);
   return m >= 60 ? t('time.hm', { h: Math.floor(m / 60), m: m % 60 }) : t('time.ms', { m, s: Math.round(s % 60) });
@@ -198,6 +226,17 @@ export function App() {
   const [originMode, setOriginMode] = useState<OriginMode>('absolute');
   const [anchor, setAnchor] = useState<Anchor>('bl');
   const [showPreview, setShowPreview] = useState(false);
+  // Phase 2: where jobs start and end, what runs, moving the head
+  const [userOrigin, setUserOrigin] = useStored<Pt>('userOrigin', { x: 0, y: 0 });
+  const [finish, setFinish] = useStored<FinishPos>('finishPos', 'start');
+  const [runSelected, setRunSelected] = useState(false);
+  const [jogStep, setJogStep] = useStored('jogStep', 10);
+  const [jogFeed, setJogFeed] = useStored('jogFeed', 3000);
+  const [positions, setPositions] = useStored<SavedPos[]>('savedPositions', []);
+  /** Preview window: the G-code shown, where the head starts, and the line to open at */
+  const [previewDlg, setPreviewDlg] = useState<{ lines: string[]; start: Pt; initialLine?: number } | null>(null);
+  /** The last G-code sent as a job (for "continue after STOP") */
+  const lastRun = useRef<{ lines: string[]; start: Pt } | null>(null);
   // Phase-1 layout: side column tabs, dialogs, context menu
   const [topTab, setTopTab] = useStoredTab('tab.top', 'layers');
   const [bottomTab, setBottomTab] = useStoredTab('tab.bottom', 'laser');
@@ -380,7 +419,9 @@ export function App() {
     if (selectedIds.some((id) => !ids.has(id))) setSelectedIds((s) => s.filter((id) => ids.has(id)));
   }, [items, selectedIds]);
 
-  const jobOpt: JobOptions = { originMode, anchor, currentPos: g.status.wpos };
+  const jobOpt: JobOptions = { originMode, anchor, currentPos: g.status.wpos, userOrigin, finish };
+  /** What a job runs: everything, or only the selection ("Run selected only") */
+  const jobItems = runSelected ? selItems : items;
   // A job is running, paused or finishing: manual control and new jobs are locked
   const running = g.jobActive;
 
@@ -436,14 +477,14 @@ export function App() {
   const timing = plan && g.progress ? jobTiming(plan, g.progress.state === 'done' ? plan.cum.length - 1 : g.progress.acked, elapsedS) : null;
 
   const job = useMemo(() => {
-    if (!showPreview || items.length === 0) return null;
+    if (!showPreview || jobItems.length === 0) return null;
     try {
-      return generateJob(items, layers, machine, jobOpt);
+      return generateJob(jobItems, layers, machine, jobOpt);
     } catch {
       return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showPreview, items, layers, machine, originMode, anchor, originMode === 'current' ? g.status.wpos : null]);
+  }, [showPreview, items, layers, machine, originMode, anchor, userOrigin, finish, runSelected, runSelected ? selectedIds : null, originMode === 'current' ? g.status.wpos : null]);
 
   // ---------- Import ----------
   async function importFiles(given?: { name: string; data: Uint8Array }[]) {
@@ -851,6 +892,12 @@ export function App() {
         saveProject(e.shiftKey);
         return;
       }
+      // Ctrl+Break stops the machine from anywhere, even while typing (Windows reports it as "Cancel")
+      if (e.key === 'Cancel' || (e.ctrlKey && e.key === 'Pause')) {
+        e.preventDefault();
+        if (g.connected) window.laser.abort();
+        return;
+      }
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
@@ -867,7 +914,22 @@ export function App() {
       }
       if (e.altKey && k === 'p') {
         e.preventDefault();
-        setShowPreview((v) => !v);
+        if (e.shiftKey) setShowPreview((v) => !v);
+        else openPreview();
+        return;
+      }
+      if (e.altKey && k === 'l') {
+        e.preventDefault();
+        pickGoto();
+        return;
+      }
+      // Keyboard jog: numeric keypad (8/2/4/6 and the diagonals) or Alt + arrow keys
+      const pad: Record<string, [number, number]> = { Numpad8: [0, 1], Numpad2: [0, -1], Numpad4: [-1, 0], Numpad6: [1, 0], Numpad7: [-1, 1], Numpad9: [1, 1], Numpad1: [-1, -1], Numpad3: [1, -1] };
+      const arrows: Record<string, [number, number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+      const jd = !e.ctrlKey && (pad[e.code] ?? (e.altKey ? arrows[e.key] : undefined));
+      if (jd && (g.connected || e.altKey)) {
+        e.preventDefault();
+        if (canMove) jog(jd[0], jd[1]);
         return;
       }
       if (e.ctrlKey) {
@@ -948,6 +1010,16 @@ export function App() {
     }
     if (name === 'click') (document.querySelectorAll(args[0])[args[1] ?? 0] as HTMLElement | undefined)?.click();
     if (name === 'title') return document.title;
+    if (name === 'openPreview') {
+      const j = buildJob();
+      setPreviewDlg({ lines: j.lines, start: startPoint(jobOpt), initialLine: args[0] !== undefined ? Math.round(j.lines.length * args[0]) : undefined });
+    }
+    if (name === 'jobSet') {
+      if (args[0]?.origin) setOriginMode(args[0].origin);
+      if (args[0]?.userOrigin) setUserOrigin(args[0].userOrigin);
+      if (args[0]?.runSelected !== undefined) setRunSelected(args[0].runSelected);
+      if (args[0]?.tool) setTool(args[0].tool);
+    }
     if (name === 'press') (document.querySelectorAll(args[0])[args[1] ?? 0] as HTMLElement | undefined)?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     if (name === 'select') setSelectedId(items[args[0]]?.id ?? null);
     if (name === 'preview') setShowPreview(!!args[0]);
@@ -1017,8 +1089,9 @@ export function App() {
     t('job.outOfBed', { x0: b.minX.toFixed(1), y0: b.minY.toFixed(1), x1: b.maxX.toFixed(1), y1: b.maxY.toFixed(1), w: machine.bedW, h: machine.bedH });
 
   function buildJob() {
-    if (activeItems(items, layers).length === 0) throw new Error(t('job.empty'));
-    return generateJob(items, layers, machine, jobOpt);
+    if (runSelected && !selItems.length) throw new Error(t('job.noSelection'));
+    if (activeItems(jobItems, layers).length === 0) throw new Error(t('job.empty'));
+    return generateJob(jobItems, layers, machine, jobOpt);
   }
 
   /**
@@ -1084,24 +1157,80 @@ export function App() {
         const airLayers = layers.filter((l) => l.enabled && l.air && used.has(l.id)).map((l) => l.name);
         if (airLayers.length) note += `\n\n⚠ ${t('job.airNotEnabled', { layers: airLayers.join(', ') })}`;
       }
+      if (runSelected) note += `\n\n${t('job.selectedOnly', { n: selItems.length })}`;
       if (!confirm(t('job.confirmStart', { n: j.lines.length, time: fmtTime(j.seconds) }) + note)) return;
-      setPlan(progressPlan(j.lines, machine.travelSpeed));
-      jobStart.current = originMode === 'current' ? { ...g.status.wpos } : { x: 0, y: 0 };
-      jobClock.current = { start: Date.now(), pausedAt: 0, pausedTotal: 0, end: 0 };
-      await window.laser.run(j.lines);
+      const start = startPoint(jobOpt);
+      await sendJob(j.lines, start, start);
     } catch (e) {
       alert(errorText(e));
     }
   }
 
-  async function runFrame() {
-    const lines = frameGcode(activeItems(items, layers), { ...machine, framePower: machine.frameBeam ? machine.framePower : 0 }, jobOpt);
+  /** Hand a job to the controller, with progress and "return to start" set up. */
+  async function sendJob(lines: string[], start: Pt, returnTo: Pt) {
+    setPlan(progressPlan(lines, machine.travelSpeed));
+    jobStart.current = returnTo;
+    jobClock.current = { start: Date.now(), pausedAt: 0, pausedTotal: 0, end: 0 };
+    lastRun.current = { lines, start };
+    await window.laser.run(lines);
+  }
+
+  /** Preview window for the job as it would run now */
+  function openPreview() {
+    try {
+      const j = buildJob();
+      setPreviewDlg({ lines: j.lines, start: startPoint(jobOpt) });
+    } catch (e) {
+      alert(errorText(e));
+    }
+  }
+
+  /** After STOP: the job that was stopped, opened a little before where it got to */
+  function openResume() {
+    const r = lastRun.current;
+    if (!r) return;
+    const acked = g.progress?.acked ?? 0;
+    setPreviewDlg({ lines: r.lines, start: r.start, initialLine: Math.max(0, acked - RESUME_BACKOFF) });
+  }
+
+  /** "Start from here" in the preview window */
+  async function runFrom(lines: string[], start: Pt, from: number, total: number) {
+    try {
+      const r = resumeGcode(lines, from, start);
+      const ready = await machineReady('job', gcodeBounds(r.lines));
+      if (!ready.ok) return;
+      const note = ready.unverified ? `\n\n${t('job.unverifiedTravel')}` : '';
+      if (!confirm(t('pv.runFromConfirm', { n: from + 1, total, x: r.from.x.toFixed(1), y: r.from.y.toFixed(1) }) + note)) return;
+      setPreviewDlg(null);
+      g.push(t('pv.resuming', { n: from + 1, total }));
+      // The resumed job keeps the original job's start as the place to return to after STOP
+      await sendJob(r.lines, { ...g.status.wpos }, start);
+    } catch (e) {
+      alert(errorText(e));
+    }
+  }
+
+  async function runFrame(hull = false) {
+    if (runSelected && !selItems.length) return alert(t('job.noSelection'));
+    const lines = frameGcode(activeItems(jobItems, layers), { ...machine, framePower: machine.frameBeam ? machine.framePower : 0 }, jobOpt, hull);
     if (!lines.length) return alert(t('frame.empty'));
     if (!(await machineReady('frame', gcodeBounds(lines))).ok) return;
     await g.send(lines);
   }
 
-  const jog = (dx: number, dy: number, step: number, feed: number) => g.send(`$J=G91 G21 X${(dx * step).toFixed(3)} Y${(dy * step).toFixed(3)} F${feed}`);
+  const canMove = g.connected && !running && !g.stopping;
+  const jog = (dx: number, dy: number) => g.send(`$J=G91 G21 X${(dx * jogStep).toFixed(3)} Y${(dy * jogStep).toFixed(3)} F${jogFeed}`);
+  /** Move the head to a work position on the bed (laser off) */
+  function goTo(x: number, y: number) {
+    if (!canMove) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > machine.bedW || y > machine.bedH)
+      return alert(t('mv.outOfBed', { x: x.toFixed(1), y: y.toFixed(1), w: machine.bedW, h: machine.bedH }));
+    g.send(`G90 G0 X${x.toFixed(3)} Y${y.toFixed(3)}`);
+  }
+  const pickGoto = () => {
+    if (!canMove) return g.push(t('mv.notReady'));
+    setTool('goto');
+  };
 
   // ---------- Menus ----------
   const hasSel = selItems.length > 0;
@@ -1193,7 +1322,8 @@ export function App() {
     {
       label: t('menu.view'),
       items: () => [
-        { label: t('tb.preview'), shortcut: 'Alt+P', checked: showPreview, action: () => setShowPreview((v) => !v) },
+        { label: t('pv.open'), shortcut: 'Alt+P', action: openPreview, disabled: !items.length },
+        { label: t('tb.preview'), shortcut: 'Alt+Shift+P', checked: showPreview, action: () => setShowPreview((v) => !v) },
         { sep: true },
         { label: t('zoom.in'), shortcut: 'Ctrl+=', action: () => zoom('in') },
         { label: t('zoom.out'), shortcut: 'Ctrl+−', action: () => zoom('out') },
@@ -1212,14 +1342,21 @@ export function App() {
       items: () => [
         { label: g.connected ? t('conn.disconnect') : t('menu.connect'), action: () => (g.connected ? g.disconnect() : setBottomTab('laser')), disabled: running },
         { sep: true },
-        { label: t('tb.frame'), action: runFrame, disabled: !g.connected || running || !items.length },
+        { label: t('tb.frame'), action: () => runFrame(false), disabled: !g.connected || running || !items.length },
+        { label: t('tb.frameHull'), action: () => runFrame(true), disabled: !g.connected || running || !items.length },
+        { label: t('pv.open'), shortcut: 'Alt+P', action: openPreview, disabled: !items.length },
         { label: t('tb.start'), action: startJob, disabled: !g.connected || running || !items.length },
+        { label: t('jobp.runSelected'), checked: runSelected, action: () => setRunSelected(!runSelected) },
         { label: paused ? t('tb.resume') : t('tb.pause'), shortcut: 'Pause', action: () => (paused ? window.laser.resume() : window.laser.pause()), disabled: !running },
-        { label: t('tb.stop'), action: () => window.laser.abort(), disabled: !g.connected },
+        { label: t('tb.stop'), shortcut: 'Ctrl+Break', action: () => window.laser.abort(), disabled: !g.connected },
+        { label: t('stop.resumeBtn'), action: openResume, disabled: !lastRun.current || running },
         { sep: true },
-        { label: t('jog.homing'), action: () => g.send('$H'), disabled: !g.connected || running || g.stopping },
+        { label: t('jog.homing'), action: () => g.send('$H'), disabled: !canMove },
         { label: t('jog.unlock'), action: () => g.send('$X'), disabled: !g.connected },
-        { label: t('menu.goOrigin'), action: () => g.send('G90 G0 X0 Y0'), disabled: !g.connected || running || g.stopping },
+        { label: t('menu.goOrigin'), action: () => g.send('G90 G0 X0 Y0'), disabled: !canMove },
+        { label: t('mv.click'), shortcut: 'Alt+L', action: pickGoto, disabled: !canMove },
+        { label: t('mv.goto'), action: () => setBottomTab('move') },
+        { label: t('jobp.userSet'), action: () => (setUserOrigin({ x: +g.status.wpos.x.toFixed(2), y: +g.status.wpos.y.toFixed(2) }), setOriginMode('user')), disabled: !g.connected },
         { sep: true },
         { label: t('ms.open'), action: () => setMachineOpen(true) },
       ],
@@ -1262,7 +1399,9 @@ export function App() {
           { sep: true },
           { label: t('ws.fitTip'), shortcut: 'Ctrl+0', action: () => zoom('fit') },
           { label: t('zoom.objects'), shortcut: 'F', action: () => zoom('objects'), disabled: !items.length },
-          { label: t('tb.preview'), shortcut: 'Alt+P', checked: showPreview, action: () => setShowPreview((v) => !v) },
+          { label: t('tb.preview'), shortcut: 'Alt+Shift+P', checked: showPreview, action: () => setShowPreview((v) => !v) },
+          { label: t('pv.open'), shortcut: 'Alt+P', action: openPreview, disabled: !items.length },
+          ...(canMove ? [{ sep: true } as MenuItem, { label: t('mv.click'), shortcut: 'Alt+L', action: pickGoto }] : []),
         ];
 
   const shortcutGroups: { title: string; rows: [string, string][] }[] = [
@@ -1313,7 +1452,8 @@ export function App() {
     {
       title: t('menu.view'),
       rows: [
-        ['Alt+P', t('tb.preview')],
+        ['Alt+P', t('pv.open')],
+        ['Alt+Shift+P', t('tb.preview')],
         ['Ctrl+= / Ctrl+−', `${t('zoom.in')} / ${t('zoom.out')}`],
         ['Ctrl+0', t('ws.fitTip')],
         ['F', t('zoom.objects')],
@@ -1326,6 +1466,10 @@ export function App() {
       title: t('menu.laser'),
       rows: [
         ['Pause', `${t('tb.pause')} / ${t('tb.resume')}`],
+        ['Ctrl+Break', t('tb.stop')],
+        [t('keys.numpad'), t('keys.jog')],
+        ['Alt+←↑→↓', t('keys.jog')],
+        ['Alt+L', t('mv.click')],
         ['F1', t('keys.title')],
       ],
     },
@@ -1386,8 +1530,14 @@ export function App() {
         <button onClick={exportGcode} disabled={!items.length} title={t('tb.export')}>
           ⤓ <span className="lbl">{t('tb.export')}</span>
         </button>
-        <button className="warn" onClick={runFrame} disabled={!g.connected || running || !items.length} title={t('tb.frameTip')}>
+        <button onClick={openPreview} disabled={!items.length} title={`${t('pv.openTip')} (Alt+P)`}>
+          👁 <span className="lbl">{t('pv.short')}</span>
+        </button>
+        <button className="warn" onClick={() => runFrame(false)} disabled={!g.connected || running || !items.length} title={t('tb.frameTip')}>
           ⬚ {t('tb.frame')}
+        </button>
+        <button className="warn" onClick={() => runFrame(true)} disabled={!g.connected || running || !items.length} title={t('tb.frameHullTip')}>
+          ⬠
         </button>
         <button
           className={`beam-toggle ${machine.frameBeam ? 'on' : ''}`}
@@ -1416,6 +1566,9 @@ export function App() {
           <span className="return-offer">
             <button onClick={returnToStart} disabled={g.stopping} title={t('stop.returnTip')}>
               ⌂ {t('stop.returnBtn')}
+            </button>
+            <button onClick={openResume} disabled={g.stopping || !lastRun.current} title={t('stop.resumeTip')}>
+              ⏭ {t('stop.resumeBtn')}
             </button>
             <button className="tiny" onClick={() => setReturnOffer(null)} title={t('stop.dismiss')}>
               ✕
@@ -1448,7 +1601,9 @@ export function App() {
             onContextMenu={(x, y) => setCtxMenu({ x, y })}
             onCursor={(pt, info) => cursorBus.set(pt, info)}
             laserPos={g.connected ? g.status.wpos : null}
-            jobFrame={originMode === 'current' && activeItems(items, layers).length ? jobBounds(activeItems(items, layers), jobOpt) : null}
+            userOrigin={originMode === 'user' ? userOrigin : null}
+            onGoto={(pt) => goTo(+pt.x.toFixed(2), +pt.y.toFixed(2))}
+            jobFrame={(originMode !== 'absolute' || runSelected) && activeItems(jobItems, layers).length ? jobBounds(activeItems(jobItems, layers), jobOpt) : null}
             preview={job?.preview ?? null}
           />
           <Palette layers={layers} activeId={activeLayerId} onPick={pickColor} />
@@ -1524,14 +1679,48 @@ export function App() {
                   content: (
                     <>
                       <ConnectionPanel g={g} machine={machine} setMachine={setMachine} locked={running} />
-                      <JobPanel originMode={originMode} setOriginMode={setOriginMode} anchor={anchor} setAnchor={setAnchor} machine={machine} openSettings={() => setMachineOpen(true)} />
+                      <JobPanel
+                        originMode={originMode}
+                        setOriginMode={setOriginMode}
+                        anchor={anchor}
+                        setAnchor={setAnchor}
+                        userOrigin={userOrigin}
+                        setUserOrigin={setUserOrigin}
+                        headPos={g.connected ? g.status.wpos : null}
+                        finish={finish}
+                        setFinish={setFinish}
+                        runSelected={runSelected}
+                        setRunSelected={setRunSelected}
+                        selCount={selItems.length}
+                        machine={machine}
+                        openSettings={() => setMachineOpen(true)}
+                        onPreview={openPreview}
+                      />
                     </>
                   ),
                 },
                 {
                   id: 'move',
                   label: t('side.move'),
-                  content: <JogPanel g={g} jog={jog} disabled={!g.connected || running || g.stopping} sMax={machine.sMax} firePower={machine.firePower ?? 3} fireMaxS={clampFireMax(machine.fireMaxS ?? 60)} />,
+                  content: (
+                    <JogPanel
+                      g={g}
+                      jog={jog}
+                      disabled={!canMove}
+                      sMax={machine.sMax}
+                      firePower={machine.firePower ?? 3}
+                      fireMaxS={clampFireMax(machine.fireMaxS ?? 60)}
+                      step={jogStep}
+                      setStep={setJogStep}
+                      feed={jogFeed}
+                      setFeed={setJogFeed}
+                      goTo={goTo}
+                      positions={positions}
+                      setPositions={setPositions}
+                      pickOnCanvas={pickGoto}
+                      picking={tool === 'goto'}
+                    />
+                  ),
                 },
                 { id: 'console', label: t('side.console'), content: <ConsolePanel g={g} locked={running} /> },
               ]}
@@ -1555,6 +1744,20 @@ export function App() {
       )}
       {machineOpen && <MachineDialog machine={machine} setMachine={setMachine} onClose={() => setMachineOpen(false)} />}
       {keysOpen && <ShortcutsDialog groups={shortcutGroups} onClose={() => setKeysOpen(false)} />}
+      {previewDlg && (
+        <PreviewDialog
+          lines={previewDlg.lines}
+          start={previewDlg.start}
+          initialLine={previewDlg.initialLine}
+          travelSpeed={machine.travelSpeed}
+          sMax={machine.sMax}
+          bedW={machine.bedW}
+          bedH={machine.bedH}
+          canRun={canMove}
+          onRunFrom={(line, sim) => runFrom(previewDlg.lines, previewDlg.start, line, sim.lines.length)}
+          onClose={() => setPreviewDlg(null)}
+        />
+      )}
 
       {textAt && (
         <TextDialog

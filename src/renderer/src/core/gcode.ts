@@ -21,7 +21,15 @@ export function jobOffset(items: Item[], opt: JobOptions): Pt {
   const b = itemsBounds(items);
   if (isEmpty(b)) return { x: 0, y: 0 };
   const a = anchorPoint(b, opt.anchor);
-  return { x: opt.currentPos.x - a.x, y: opt.currentPos.y - a.y };
+  const to = startPoint(opt);
+  return { x: to.x - a.x, y: to.y - a.y };
+}
+
+/** Where the job starts from (and returns to): X0 Y0, the head position, or the user origin. */
+export function startPoint(opt: JobOptions): Pt {
+  if (opt.originMode === 'current') return { ...opt.currentPos };
+  if (opt.originMode === 'user') return { ...(opt.userOrigin ?? { x: 0, y: 0 }) };
+  return { x: 0, y: 0 };
 }
 
 export function jobBounds(items: Item[], opt: JobOptions): Bounds {
@@ -78,7 +86,7 @@ export function generateJob(
   const out: string[] = [];
   const cut: Polyline[] = [];
   const travel: Polyline[] = [];
-  let pos: Pt = opt.originMode === 'current' ? { ...opt.currentPos } : { x: 0, y: 0 };
+  let pos: Pt = startPoint(opt);
   const startPos = { ...pos };
   let seconds = 0;
   const S = (layer: Layer, frac: number) => Math.round(Math.max(0, Math.min(1, frac)) * (layer.power / 100) * m.sMax);
@@ -194,7 +202,9 @@ export function generateJob(
 
   out.push('M5 S0');
   if (m.airAssist) out.push('M9');
-  g0(startPos);
+  const finish = opt.finish ?? 'start';
+  if (finish === 'start') g0(startPos);
+  else if (finish === 'zero') g0({ x: 0, y: 0 });
   out.push('M2');
   return { lines: out, bounds: jobBounds(items, opt), motion: gcodeBounds(out), seconds, preview: { cut, travel } };
 }
@@ -209,23 +219,60 @@ function range(a: number, b: number) {
  * Trace the job's bounding box at very low power (M3 = constant power) to position the material.
  * framePower = 0 → move the head only, laser off.
  */
-export function frameGcode(items: Item[], m: MachineProfile, opt: JobOptions): string[] {
+export function frameGcode(items: Item[], m: MachineProfile, opt: JobOptions, hull = false): string[] {
   const b = jobBounds(items, opt);
   if (isEmpty(b)) return [];
   const s = Math.round((m.framePower / 100) * m.sMax);
-  const back = opt.originMode === 'current' ? opt.currentPos : null;
-  const lines = [
-    'G90 G21',
-    `G0 X${f(b.minX)} Y${f(b.minY)}`,
-    s > 0 ? `M3 S${s}` : 'M5 S0',
-    `G1 X${f(b.maxX)} Y${f(b.minY)} F${m.frameSpeed}`,
-    `G1 X${f(b.maxX)} Y${f(b.maxY)}`,
-    `G1 X${f(b.minX)} Y${f(b.maxY)}`,
-    `G1 X${f(b.minX)} Y${f(b.minY)}`,
-    'M5 S0',
-  ];
+  const back = opt.originMode !== 'absolute' ? startPoint(opt) : null;
+  // Rubber-band frame: the tight outline around everything instead of the bounding box
+  const ring = hull ? jobHull(items, opt) : [];
+  const pts =
+    ring.length >= 3
+      ? [...ring, ring[0]]
+      : [
+          { x: b.minX, y: b.minY },
+          { x: b.maxX, y: b.minY },
+          { x: b.maxX, y: b.maxY },
+          { x: b.minX, y: b.maxY },
+          { x: b.minX, y: b.minY },
+        ];
+  const lines = ['G90 G21', `G0 X${f(pts[0].x)} Y${f(pts[0].y)}`, s > 0 ? `M3 S${s}` : 'M5 S0'];
+  pts.slice(1).forEach((p, i) => lines.push(`G1 X${f(p.x)} Y${f(p.y)}${i === 0 ? ` F${m.frameSpeed}` : ''}`));
+  lines.push('M5 S0');
   if (back) lines.push(`G0 X${f(back.x)} Y${f(back.y)}`);
   return lines;
+}
+
+/** Convex hull (counter-clockwise, no repeated end point) of everything the job marks, placed like the job. */
+export function jobHull(items: Item[], opt: JobOptions): Pt[] {
+  const off = jobOffset(items, opt);
+  const pts: Pt[] = [];
+  for (const it of items)
+    for (const o of copyOffsets(it)) {
+      const at = { x: o.x + off.x, y: o.y + off.y };
+      if (it.kind === 'vector' && it.paths?.length) for (const pl of placedPaths(it, at)) pts.push(...pl);
+      else pts.push(at, { x: at.x + it.w, y: at.y }, { x: at.x + it.w, y: at.y + it.h }, { x: at.x, y: at.y + it.h });
+    }
+  return convexHull(pts);
+}
+
+/** Andrew's monotone chain */
+export function convexHull(input: Pt[]): Pt[] {
+  const p = [...input].sort((a, b) => a.x - b.x || a.y - b.y);
+  if (p.length < 3) return p;
+  const cross = (o: Pt, a: Pt, b: Pt) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: Pt[] = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 1e-9) lower.pop();
+    lower.push(q);
+  }
+  const upper: Pt[] = [];
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 1e-9) upper.pop();
+    upper.push(q);
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
 }
 
 /**

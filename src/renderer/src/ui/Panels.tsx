@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Anchor, Item, Layer, MachineProfile, OriginMode } from '../core/types';
+import type { Anchor, FinishPos, Item, Layer, MachineProfile, OriginMode, Pt } from '../core/types';
 import type { TraceOptions } from '../core/trace';
 import { shapePaths } from '../core/shapes';
 import { useGrbl, type PortInfo } from '../machine/useGrbl';
@@ -94,6 +94,12 @@ const FIRE_WARN_S = 30;
 /** Fire's maximum on-time can be set within these limits (s); it cannot be switched off */
 export const FIRE_MAX_RANGE = { min: 10, max: 300 };
 export const clampFireMax = (s: number) => Math.min(FIRE_MAX_RANGE.max, Math.max(FIRE_MAX_RANGE.min, Math.round(s) || 60));
+export interface SavedPos {
+  name: string;
+  x: number;
+  y: number;
+}
+
 export function JogPanel({
   g,
   jog,
@@ -101,17 +107,37 @@ export function JogPanel({
   sMax,
   firePower,
   fireMaxS,
+  step,
+  setStep,
+  feed,
+  setFeed,
+  goTo,
+  positions,
+  setPositions,
+  pickOnCanvas,
+  picking,
 }: {
   g: G;
-  jog: (dx: number, dy: number, step: number, feed: number) => void;
+  jog: (dx: number, dy: number) => void;
   disabled: boolean;
   sMax: number;
   firePower: number;
   /** Fire switches itself off after this many seconds (0 = never) */
   fireMaxS: number;
+  step: number;
+  setStep: (s: number) => void;
+  feed: number;
+  setFeed: (f: number) => void;
+  /** Move the head to a work position (checked against the bed) */
+  goTo: (x: number, y: number) => void;
+  positions: SavedPos[];
+  setPositions: (p: SavedPos[]) => void;
+  /** Arm the "click on the bed to move the laser there" tool */
+  pickOnCanvas: () => void;
+  picking: boolean;
 }) {
-  const [step, setStep] = useState(10);
-  const [feed, setFeed] = useState(3000);
+  const [gx, setGx] = useState(0);
+  const [gy, setGy] = useState(0);
   // Fire: a low-power beam to see where the laser points. It stays on until clicked again
   // (the main process still switches it off before a job, on STOP and on disconnect).
   // After FIRE_WARN_S seconds a warning reminds not to leave it on one spot.
@@ -137,15 +163,16 @@ export function JogPanel({
       <h3>{t('jog.title')}</h3>
       <div className="jog">
         <span />
-        <button disabled={disabled} onClick={() => jog(0, 1, step, feed)}>▲ Y+</button>
+        <button disabled={disabled} onClick={() => jog(0, 1)}>▲ Y+</button>
         <span />
-        <button disabled={disabled} onClick={() => jog(-1, 0, step, feed)}>◀ X−</button>
+        <button disabled={disabled} onClick={() => jog(-1, 0)}>◀ X−</button>
         <button disabled={disabled} onClick={() => g.send('G90 G0 X0 Y0')} title={t('jog.home')}>⌂</button>
-        <button disabled={disabled} onClick={() => jog(1, 0, step, feed)}>X+ ▶</button>
+        <button disabled={disabled} onClick={() => jog(1, 0)}>X+ ▶</button>
         <span />
-        <button disabled={disabled} onClick={() => jog(0, -1, step, feed)}>▼ Y−</button>
+        <button disabled={disabled} onClick={() => jog(0, -1)}>▼ Y−</button>
         <span />
       </div>
+      <div className="muted small">{t('jog.keysHint')}</div>
       <div className="row">
         <label>{t('jog.step')}</label>
         {[0.1, 1, 10, 50].map((s) => (
@@ -156,7 +183,47 @@ export function JogPanel({
       </div>
       <div className="row">
         <label>{t('jog.speed')}</label>
-        <input type="number" value={feed} onChange={(e) => setFeed(+e.target.value)} />
+        <input type="number" value={feed} onChange={(e) => setFeed(Math.max(1, +e.target.value || 1))} />
+      </div>
+      <h4>{t('mv.goto')}</h4>
+      <div className="row wrap goto-row">
+        <label>X</label>
+        <NumField value={gx} step={1} onCommit={setGx} />
+        <label>Y</label>
+        <NumField value={gy} step={1} onCommit={setGy} />
+        <button className="go" disabled={disabled} onClick={() => goTo(gx, gy)}>
+          {t('mv.go')}
+        </button>
+      </div>
+      <div className="row wrap">
+        <button disabled={disabled} className={picking ? 'sel' : ''} onClick={pickOnCanvas} title={t('mv.clickTip')}>
+          ⌖ {t('mv.click')}
+        </button>
+        <button disabled={!g.connected} onClick={() => (setGx(+g.status.wpos.x.toFixed(2)), setGy(+g.status.wpos.y.toFixed(2)))} title={t('mv.fromHeadTip')}>
+          ⇩ {t('mv.fromHead')}
+        </button>
+      </div>
+      <h4>{t('mv.saved')}</h4>
+      {positions.length === 0 && <div className="muted small">{t('mv.savedEmpty')}</div>}
+      {positions.map((q, i) => (
+        <div className="row saved-pos" key={i}>
+          <input value={q.name} onChange={(e) => setPositions(positions.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)))} />
+          <span className="muted">
+            {q.x.toFixed(1)}, {q.y.toFixed(1)}
+          </span>
+          <button className="tiny" disabled={disabled} onClick={() => goTo(q.x, q.y)} title={t('mv.go')}>
+            ➜
+          </button>
+          <button className="tiny" onClick={() => setPositions(positions.filter((_, k) => k !== i))} title={t('mv.remove')}>
+            ✕
+          </button>
+        </div>
+      ))}
+      <div className="row wrap">
+        <button disabled={!g.connected} onClick={() => setPositions([...positions, { name: t('mv.posName', { n: positions.length + 1 }), x: +g.status.wpos.x.toFixed(2), y: +g.status.wpos.y.toFixed(2) }])}>
+          + {t('mv.saveHead')}
+        </button>
+        <button onClick={() => setPositions([...positions, { name: t('mv.posName', { n: positions.length + 1 }), x: gx, y: gy }])}>+ {t('mv.saveXY')}</button>
       </div>
       <div className="row wrap">
         <button disabled={disabled} onClick={() => g.send('G10 L20 P1 X0 Y0')} title={t('jog.setOriginTip')}>
@@ -205,20 +272,43 @@ export function JobPanel(p: {
   setOriginMode: (m: OriginMode) => void;
   anchor: Anchor;
   setAnchor: (a: Anchor) => void;
+  userOrigin: Pt;
+  setUserOrigin: (p: Pt) => void;
+  /** Head position (work coordinates) while connected */
+  headPos: Pt | null;
+  finish: FinishPos;
+  setFinish: (f: FinishPos) => void;
+  runSelected: boolean;
+  setRunSelected: (v: boolean) => void;
+  selCount: number;
   machine: MachineProfile;
   openSettings: () => void;
+  onPreview: () => void;
 }) {
   const m = p.machine;
   return (
     <section className="panel">
       <h3>{t('jobp.title')}</h3>
       <div className="row">
-        <select value={p.originMode} onChange={(e) => p.setOriginMode(e.target.value as OriginMode)}>
+        <label>{t('jobp.startFrom')}</label>
+        <select value={p.originMode} onChange={(e) => p.setOriginMode(e.target.value as OriginMode)} title={t('jobp.startFromTip')}>
           <option value="absolute">{t('jobp.absolute')}</option>
           <option value="current">{t('jobp.current')}</option>
+          <option value="user">{t('jobp.user')}</option>
         </select>
       </div>
-      {p.originMode === 'current' && (
+      {p.originMode === 'user' && (
+        <div className="row wrap user-origin">
+          <label>X</label>
+          <NumField value={p.userOrigin.x} step={1} onCommit={(v) => p.setUserOrigin({ ...p.userOrigin, x: v })} />
+          <label>Y</label>
+          <NumField value={p.userOrigin.y} step={1} onCommit={(v) => p.setUserOrigin({ ...p.userOrigin, y: v })} />
+          <button disabled={!p.headPos} onClick={() => p.headPos && p.setUserOrigin({ x: +p.headPos.x.toFixed(2), y: +p.headPos.y.toFixed(2) })} title={t('jobp.userSetTip')}>
+            ⌖ {t('jobp.userSet')}
+          </button>
+        </div>
+      )}
+      {p.originMode !== 'absolute' && (
         <div className="row">
           <label>{t('jobp.anchor')}</label>
           <div className="anchors">
@@ -228,6 +318,23 @@ export function JobPanel(p: {
           </div>
         </div>
       )}
+      <div className="row">
+        <label>{t('jobp.finish')}</label>
+        <select value={p.finish} onChange={(e) => p.setFinish(e.target.value as FinishPos)} title={t('jobp.finishTip')}>
+          <option value="start">{t('jobp.finishStart')}</option>
+          <option value="zero">{t('jobp.finishZero')}</option>
+          <option value="stay">{t('jobp.finishStay')}</option>
+        </select>
+      </div>
+      <label className="chk row" title={t('jobp.runSelectedTip')}>
+        <input type="checkbox" checked={p.runSelected} onChange={(e) => p.setRunSelected(e.target.checked)} /> {t('jobp.runSelected')}
+        {p.runSelected && <span className="muted">{p.selCount ? t('jobp.runSelectedN', { n: p.selCount }) : t('jobp.runSelectedNone')}</span>}
+      </label>
+      <div className="row">
+        <button onClick={p.onPreview} title="Alt+P">
+          👁 {t('pv.open')}
+        </button>
+      </div>
       <div className="row">
         <button onClick={p.openSettings}>⚙ {t('ms.open')}</button>
         <span className="muted">{t('ms.summary', { w: m.bedW, h: m.bedH, s: m.sMax })}</span>
