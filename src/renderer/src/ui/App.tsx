@@ -23,6 +23,9 @@ import { groupItems, ungroupItem } from '../core/group';
 import { builtinPresets, normalizePresets, presetFromLayer, presetToLayer } from '../core/materials';
 import { buildTestGrid, type TestGridOptions } from '../core/testGrid';
 import { cleanScanOffsets } from '../core/scanOffset';
+import { applyNestResult, buildNestPlan, DEFAULT_NEST, type NestOptions, type NestPlan } from '../core/nestPlan';
+import { nest, type NestResult } from '../core/nest';
+import { NestDialog } from './NestDialog';
 import { PALETTE, Palette, PropertyBar, ToolBar, type PropertyActions } from './DesignBars';
 import { clampFireMax } from './Panels';
 import { AirBadge, ConnectionPanel, ItemPanel, JobPanel, JogPanel, LayersPanel } from './Panels';
@@ -130,6 +133,7 @@ export function App() {
   const [presets, setPresetsState] = useState<MaterialPreset[]>([]);
   const [libDlg, setLibDlg] = useState<{ target?: Layer; draft?: MaterialPreset } | null>(null);
   const [testOpen, setTestOpen] = useState(false);
+  const [nestOpen, setNestOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const setSelectedId = (id: string | null) => setSelectedIds(id ? [id] : []);
   const [tool, setTool] = useState<Tool>('select');
@@ -265,6 +269,16 @@ export function App() {
     if (!(speed > 0)) return;
     setMachine((m) => ({ ...m, scanOffsets: cleanScanOffsets([...(m.scanOffsets ?? []).filter((r) => r.speed !== speed), { speed, offset }]) }));
     g.push(t('scan.saved', { speed, offset: offset.toFixed(2) }));
+  }
+  // ---------- Nesting ----------
+  const nestPlan = (o: NestOptions) => buildNestPlan(items, selSet, o, { w: machine.bedW, h: machine.bedH });
+  function applyNest(plan: NestPlan, r: NestResult) {
+    const res = applyNestResult(items, plan, r);
+    hist.commit((d) => ({ ...d, items: res.items }));
+    setSelectedIds(res.ids);
+    setNestOpen(false);
+    g.push(res.unplaced ? t('nest.doneSome', { n: res.placed, u: res.unplaced }) : t('nest.done', { n: res.placed }));
+    return res;
   }
   const activeLayer = layers.find((l) => l.id === activeLayerId) ?? layers[0];
 
@@ -497,6 +511,7 @@ export function App() {
     boolean: (op) => booleanSelected(op),
     group: () => groupSelected(),
     ungroup: () => ungroupSelected(),
+    nest: () => (selItems.length ? setNestOpen(true) : g.push(t('nest.selectFirst'))),
   };
 
   /**
@@ -805,6 +820,14 @@ export function App() {
     if (name === 'undo') hist.undo();
     if (name === 'redo') hist.redo();
     if (name === 'test') await createTestGrid({ ...(await import('../core/testGrid')).DEFAULT_TEST, ...(args[0] ?? {}) });
+    if (name === 'nest') {
+      const plan = nestPlan({ ...DEFAULT_NEST, ...(args[0] ?? {}) });
+      if ('error' in plan) return plan.error;
+      const t0 = Date.now();
+      const r = nest(plan.input, args[0]?.timeMs ?? 500);
+      const res = applyNest(plan, r);
+      return `parts=${plan.clusters.length} placed=${res.placed} unplaced=${res.unplaced} ms=${Date.now() - t0} box=${r.bounds ? `${(r.bounds.maxX - r.bounds.minX).toFixed(1)}x${(r.bounds.maxY - r.bounds.minY).toFixed(1)}` : '-'}`;
+    }
     if (name === 'layers') return layers.map((l, i) => `${i + 1}. ${l.name} (${l.mode}) ${l.speed}/${l.power}%`).join('\n');
     if (name === 'moveLayer') moveLayer(args[0], args[1]);
     if (name === 'patchLayer') patchLayer(layers[args[0]].id, args[1]);
@@ -1091,6 +1114,7 @@ export function App() {
       )}
 
       {testOpen && <TestGridDialog onClose={() => setTestOpen(false)} onCreate={createTestGrid} />}
+      {nestOpen && <NestDialog hasRect={selItems.some((i) => i.shape?.type === 'rect')} onClose={() => setNestOpen(false)} plan={nestPlan} apply={applyNest} />}
 
       <footer className="status">
         <span className={`dot ${g.connected ? 'on' : ''}`} /> {g.connected ? g.status.state : t('status.disconnected')}

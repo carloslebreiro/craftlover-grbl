@@ -88,6 +88,7 @@ export interface PropertyActions {
   boolean: (op: BoolOp) => void;
   group: () => void;
   ungroup: () => void;
+  nest: () => void;
 }
 
 export function PropertyBar({ sel, b, act }: { sel: Item[]; b: Bounds | null; act: PropertyActions }) {
@@ -145,6 +146,9 @@ export function PropertyBar({ sel, b, act }: { sel: Item[]; b: Bounds | null; ac
       </button>
       <button disabled={vec < 1} title={t('group.ungroupTip')} onClick={act.ungroup}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><path d="M13 6h3M18 8v3M6 13v3M8 18h3" strokeDasharray="1.5 1.5" /></svg>
+      </button>
+      <button disabled={none} title={t('nest.tip')} onClick={act.nest}>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="2.5" y="2.5" width="19" height="19" strokeDasharray="2 2" /><path d="M5 5h6v4l-3 3H5zM13 5h6v7h-3l-3-3zM5 14h4l3 3v2H5zM14 14l5 0v5h-7v-2z" /></svg>
       </button>
       <span className="sep" />
       <button disabled={vec < 2} title={t('bool.unionTip')} onClick={() => act.boolean('union')}>
