@@ -32,6 +32,8 @@ export interface GrblStatus {
   spindle: number;
   /** Air pump (coolant M8/M7) as reported in the "A:" accessory field; undefined until known */
   air?: boolean;
+  /** Live overrides in % (feed, rapid, laser power) from the "Ov:" field; kept between reports */
+  ov?: { feed: number; rapid: number; power: number };
 }
 
 declare global {
@@ -51,7 +53,9 @@ declare global {
       onFire(cb: (v: { on: boolean }) => void): () => void;
       onStopping(cb: (v: { on: boolean }) => void): () => void;
       openFiles(): Promise<{ name: string; data: Uint8Array }[]>;
-      saveText(name: string, text: string, kind?: 'gcode' | 'project'): Promise<boolean>;
+      saveText(name: string, text: string, kind?: 'gcode' | 'project' | 'settings'): Promise<boolean>;
+      openText(kind: 'gcode' | 'settings'): Promise<{ name: string; text: string } | null>;
+      readSettings(): Promise<Record<string, string>>;
       openProject(): Promise<{ name: string; text: string } | null>;
       saveProject(text: string, saveAs: boolean, defaultName: string): Promise<{ name: string } | null>;
       forgetProject(): Promise<void>;
@@ -93,10 +97,14 @@ export function useGrbl() {
     if (!window.laser) return;
     const off1 = window.laser.onLine((line) => {
       if (line.startsWith('<')) {
-        setStatus((prev) => parseStatus(line, wco.current, prev.air));
+        setStatus((prev) => parseStatus(line, wco.current, prev.air, prev.ov));
         return;
       }
-      if (/^Grbl|^GrblHAL/i.test(line)) setVersion(line);
+      if (/^Grbl|^GrblHAL/i.test(line)) {
+        setVersion(line);
+        // A restarted controller is back at 100 % until it reports otherwise
+        setStatus((st) => ({ ...st, ov: undefined }));
+      }
       if (line === '[STOP] NOT_CONFIRMED') return push(`⚠ ${t('stop.notConfirmed')}`);
       const am = line.match(/^ALARM:(\d+)/);
       const em = line.match(/^error:(\d+)/);
@@ -120,7 +128,7 @@ export function useGrbl() {
     const off4 = window.laser.onStopping(({ on }) => setStopping(on));
     const off3 = window.laser.onClosed(() => {
       setConnected(false);
-      setStatus((st) => ({ ...st, air: undefined }));
+      setStatus((st) => ({ ...st, air: undefined, ov: undefined }));
       push(t('log.disconnected'));
     });
     return () => {
@@ -167,9 +175,9 @@ export function useGrbl() {
  * sends the accessory field "A:" together with "Ov:" (every few reports, and right after an
  * accessory changes), and leaves "A:" out entirely when nothing is on.
  */
-export function parseStatus(line: string, wco: Pt, prevAir?: boolean): GrblStatus {
+export function parseStatus(line: string, wco: Pt, prevAir?: boolean, prevOv?: GrblStatus['ov']): GrblStatus {
   const body = line.replace(/^<|>$/g, '').split('|');
-  const st: GrblStatus = { state: body[0], mpos: { x: 0, y: 0 }, wpos: { x: 0, y: 0 }, feed: 0, spindle: 0, air: prevAir };
+  const st: GrblStatus = { state: body[0], mpos: { x: 0, y: 0 }, wpos: { x: 0, y: 0 }, feed: 0, spindle: 0, air: prevAir, ov: prevOv };
   let hasM = false;
   let hasW = false;
   const fields = body.slice(1).map((f) => f.split(':')[0]);
@@ -184,6 +192,8 @@ export function parseStatus(line: string, wco: Pt, prevAir?: boolean): GrblStatu
     else if (k === 'WCO') {
       wco.x = n[0];
       wco.y = n[1];
+    } else if (k === 'Ov') {
+      if (n.length >= 3 && n.every(Number.isFinite)) st.ov = { feed: n[0], rapid: n[1], power: n[2] };
     } else if (k === 'FS' || k === 'F') {
       st.feed = n[0];
       st.spindle = n[1] ?? 0;

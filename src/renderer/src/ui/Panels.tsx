@@ -284,6 +284,8 @@ export function JobPanel(p: {
   machine: MachineProfile;
   openSettings: () => void;
   onPreview: () => void;
+  openOptimize: () => void;
+  openGrbl: () => void;
 }) {
   const m = p.machine;
   return (
@@ -334,9 +336,13 @@ export function JobPanel(p: {
         <button onClick={p.onPreview} title="Alt+P">
           👁 {t('pv.open')}
         </button>
+        <button onClick={p.openOptimize}>⇄ {t('opt.short')}</button>
       </div>
       <div className="row">
         <button onClick={p.openSettings}>⚙ {t('ms.open')}</button>
+        <button onClick={p.openGrbl} title={t('gs.menu')}>
+          $$
+        </button>
         <span className="muted">{t('ms.summary', { w: m.bedW, h: m.bedH, s: m.sMax })}</span>
       </div>
     </section>

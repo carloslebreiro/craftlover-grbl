@@ -211,4 +211,39 @@ kbd { background: #16181c; border: 1px solid var(--line); border-bottom-width: 2
 /* ---------- Phase 3: tools ---------- */
 .tool-swatch { background: transparent !important; border: 2px solid; font-weight: 600; }
 .num.bad { border-color: #e5243b; background: #2a1518; }
-.span2 { grid-column: 1 / -1; }
+.span2 { grid-column: 1 / -1; }/* Phase 6: running the machine */
+.small { font-size: 11px; }
+.muted.small, p.small { margin: 0; }
+.pre-wrap { white-space: pre-wrap; }
+.warn-text { color: #f0a030; margin: 0; }
+.ovr-bar { display: inline-flex; gap: 12px; align-items: center; white-space: nowrap; }
+.ovr { display: inline-flex; gap: 3px; align-items: center; }
+.ovr b { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+.ovr.changed b { color: #f0a030; }
+.ovr button.tiny { float: none; min-width: 20px; }
+.macro-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 5px; }
+.macro-grid button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal.macro-dialog { width: 480px; max-height: 88vh; }
+.macro-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+.macro-row { display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.macro-row .row input { flex: 1; }
+.macro-row .row button.tiny { float: none; }
+.macro-row textarea, .gcode-boxes textarea, .machine-dialog > textarea { font: 12px Consolas, monospace; width: 100%; box-sizing: border-box; resize: vertical; }
+.gcode-boxes { align-items: start; }
+.modal.grbl-settings { width: min(640px, 94vw); max-height: 92vh; }
+.gs-table-wrap { overflow-y: auto; max-height: 46vh; border: 1px solid var(--line); border-radius: 4px; }
+.gs-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.gs-table th { position: sticky; top: 0; background: var(--panel); text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.gs-table td { padding: 2px 6px; border-bottom: 1px solid #2c3038; }
+.gs-table td input.num { width: 90px; }
+.gs-table tr.changed td { background: rgba(240,160,48,.12); }
+.gs-table td.mono { font-family: Consolas, monospace; }
+.opt-row { white-space: normal; align-items: flex-start; }
+.opt-row input { margin-top: 2px; }
+.modal.checklist { width: 440px; }
+.check-items { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.check-items .chk { white-space: normal; }
+.opt-row input[type=checkbox] { flex: 0 0 auto; }
+.gs-cal { display: grid; grid-template-columns: auto 64px auto minmax(70px, 1fr) auto minmax(70px, 1fr); gap: 6px; align-items: center; }
+.gs-cal label { color: var(--muted); white-space: nowrap; }
+.gs-cal select, .gs-cal input { width: 100%; min-width: 0; box-sizing: border-box; }

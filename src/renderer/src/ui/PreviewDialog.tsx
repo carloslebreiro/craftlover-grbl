@@ -28,6 +28,9 @@ export function PreviewDialog(p: {
   /** Connected and idle: "Start from here" can run */
   canRun: boolean;
   onRunFrom: (line: number, sim: Sim) => void;
+  /** A G-code file opened to run: its name, and "Run file" */
+  file?: string;
+  onRunFile?: () => void;
   onClose: () => void;
 }) {
   const sim = useMemo(() => simulate(p.lines, p.travelSpeed, p.sMax, p.start), [p.lines, p.travelSpeed, p.sMax, p.start]);
@@ -165,7 +168,7 @@ export function PreviewDialog(p: {
     <div className="modal-bg" onMouseDown={p.onClose}>
       <div className="modal preview-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <div className="row">
-          <h3>👁 {t('pv.title')}</h3>
+          <h3>👁 {p.file ? t('rf.title', { name: p.file }) : t('pv.title')}</h3>
           <span className="spacer" />
           <label className="chk">
             <input type="checkbox" checked={showTravel} onChange={(e) => setShowTravel(e.target.checked)} /> {t('pv.showTravel')}
@@ -227,6 +230,11 @@ export function PreviewDialog(p: {
           >
             ▶ {t('pv.runFrom')}
           </button>
+          {p.onRunFile && (
+            <button className="go" disabled={!p.canRun} onClick={p.onRunFile} title={p.canRun ? t('rf.runTip') : t('pv.runFromOff')}>
+              ▶ {t('rf.run')}
+            </button>
+          )}
           <span className="spacer" />
           <button onClick={p.onClose}>{t('common.close')}</button>
         </div>

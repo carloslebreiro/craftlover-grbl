@@ -11,7 +11,7 @@ import { importPdf, importRaster } from '../io/image';
 import { textToPaths, type TextAlign } from '../io/text';
 import { parseProject, serializeProject } from '../io/project';
 import { traceBitmap, type TraceOptions } from '../core/trace';
-import { useGrbl } from '../machine/useGrbl';
+import { useGrbl, type GrblStatus } from '../machine/useGrbl';
 import { allTranslations, errorText, LANGS, setLang, t, useLang, type Key, type Lang } from '../i18n';
 import { Workspace, type NewItem, type Tool } from './Workspace';
 import { TextDialog } from './TextDialog';
@@ -35,6 +35,9 @@ import { clampFireMax } from './Panels';
 import { AirBadge, ConnectionPanel, ConsolePanel, ItemPanel, JobPanel, JogPanel, type SavedPos } from './Panels';
 import { CutSettingsDialog, LayersTable } from './LayersTable';
 import { MachineDialog, ShortcutsDialog } from './MachineDialog';
+import { ChecklistDialog, GrblSettingsDialog, MacroDialog, MacroPanel, normalizeMacros, OptimizeDialog, OverrideBar, type Macro } from './RunDialogs';
+import { normalizeOptimize, userLines, type OptimizeOptions } from '../core/optimize';
+import { checkGcodeFile, OVR } from '../core/grblSettings';
 import { MenuBar, PopupMenu, TabArea, type MenuItem } from './Menus';
 import { alignItems, cloneItems, distributeItems, flipItems, moveItems, rotateItems, scaleItems, selBounds } from './designOps';
 
@@ -237,7 +240,8 @@ export function App() {
   const [jogFeed, setJogFeed] = useStored('jogFeed', 3000);
   const [positions, setPositions] = useStored<SavedPos[]>('savedPositions', []);
   /** Preview window: the G-code shown, where the head starts, and the line to open at */
-  const [previewDlg, setPreviewDlg] = useState<{ lines: string[]; start: Pt; initialLine?: number } | null>(null);
+  /** `file`: a G-code file opened to run (its name), not the current design */
+  const [previewDlg, setPreviewDlg] = useState<{ lines: string[]; start: Pt; initialLine?: number; file?: string } | null>(null);
   /** The last G-code sent as a job (for "continue after STOP") */
   const lastRun = useRef<{ lines: string[]; start: Pt } | null>(null);
   // Phase-1 layout: side column tabs, dialogs, context menu
@@ -246,6 +250,18 @@ export function App() {
   const [cutDlg, setCutDlg] = useState<string | null>(null);
   const [machineOpen, setMachineOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [gsOpen, setGsOpen] = useState(false);
+  const [optOpen, setOptOpen] = useState(false);
+  const [macroOpen, setMacroOpen] = useState(false);
+  /** Snapshot tests only: settings / overrides to show without a machine */
+  const [gsDemo, setGsDemo] = useState<Record<string, string> | undefined>();
+  const [ovDemo, setOvDemo] = useState<GrblStatus['ov'] | undefined>();
+  const [optimizeRaw, setOptimize] = useStored<OptimizeOptions>('optimize', normalizeOptimize(null));
+  const optimize = normalizeOptimize(optimizeRaw);
+  const [macrosRaw, setMacros] = useStored<Macro[]>('macros', []);
+  const macros = normalizeMacros(macrosRaw);
+  /** Checklist before a job: the question that waits for the user */
+  const [askRun, setAskRun] = useState<{ message: string; items: string[]; resolve: (ok: boolean) => void } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const sideRef = useRef<HTMLElement>(null);
   const [split, setSplit] = useState(() => {
@@ -426,7 +442,7 @@ export function App() {
     if (selectedIds.some((id) => !ids.has(id))) setSelectedIds((s) => s.filter((id) => ids.has(id)));
   }, [items, selectedIds]);
 
-  const jobOpt: JobOptions = { originMode, anchor, currentPos: g.status.wpos, userOrigin, finish };
+  const jobOpt: JobOptions = { originMode, anchor, currentPos: g.status.wpos, userOrigin, finish, optimize };
   /** What a job runs: everything, or only the selection ("Run selected only") */
   const jobItems = runSelected ? selItems : items;
   // A job is running, paused or finishing: manual control and new jobs are locked
@@ -1006,6 +1022,14 @@ export function App() {
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
+      // Ctrl+Shift+1…9: run a macro
+      const dm = e.ctrlKey && e.shiftKey && !e.altKey ? e.code.match(/^(?:Digit|Numpad)([1-9])$/) : null;
+      if (dm) {
+        e.preventDefault();
+        const mac = macros[+dm[1] - 1];
+        if (mac) runMacro(mac);
+        return;
+      }
       if (e.key === 'F1') {
         e.preventDefault();
         setKeysOpen(true);
@@ -1131,6 +1155,15 @@ export function App() {
       setPreviewDlg({ lines: j.lines, start: startPoint(jobOpt), initialLine: args[0] !== undefined ? Math.round(j.lines.length * args[0]) : undefined });
     }
     if (name === 'toolDlg') setToolDlg(args[0]);
+    if (name === 'p6') {
+      // Phase 6 dialogs: ['p6', 'opt' | 'macro' | 'gs' | 'check' | 'ov', data?]
+      if (args[0] === 'opt') setOptOpen(true);
+      if (args[0] === 'macros') setMacros(args[1]);
+      if (args[0] === 'macro') setMacroOpen(true);
+      if (args[0] === 'gs') setGsDemo(args[1]), setGsOpen(true);
+      if (args[0] === 'check') setAskRun({ message: 'Start the job? (12 345 lines, ≈ 4 min)', items: args[1], resolve: () => {} });
+      if (args[0] === 'ov') setOvDemo(args[1]);
+    }
     if (name === 'act') (propActions as unknown as Record<string, () => void>)[args[0]]();
     if (name === 'toolLayer') pickToolLayer(args[0]);
     if (name === 'jobSet') {
@@ -1222,7 +1255,7 @@ export function App() {
    * - Not homed: machine zero is arbitrary, so only the work-coordinate bed check is possible;
    *   it is enforced, but the user is told that physical limits are not verified.
    */
-  async function machineReady(kind: 'job' | 'frame', motion: Bounds): Promise<{ ok: boolean; unverified: boolean }> {
+  async function machineReady(kind: 'job' | 'frame' | 'file', motion: Bounds | null): Promise<{ ok: boolean; unverified: boolean }> {
     let r: Awaited<ReturnType<typeof window.laser.checkMachine>>;
     try {
       r = await window.laser.checkMachine();
@@ -1234,15 +1267,18 @@ export function App() {
     const state = r.state.split(':')[0];
     if (r.jobActive) problems.push(t('job.busy'));
     if (state !== 'Idle') problems.push(state === 'Alarm' ? t('check.alarm') : t('check.notIdle', { state: r.state || '?' }));
+    if (kind !== 'frame' && r.settings['$32'] !== '1') problems.push(t('check.laserMode', { value: r.settings['$32'] ?? '?' }));
     if (kind === 'job') {
-      if (r.settings['$32'] !== '1') problems.push(t('check.laserMode', { value: r.settings['$32'] ?? '?' }));
       const smax = Number(r.settings['$30']);
       if (!Number.isFinite(smax) || smax !== machine.sMax) problems.push(t('check.sMax', { grbl: r.settings['$30'] ?? '?', app: machine.sMax }));
     }
     const tx = Number(r.settings['$130']);
     const ty = Number(r.settings['$131']);
-    const verified = r.homed && r.settings['$22'] === '1' && tx > 0 && ty > 0;
-    if (verified) {
+    const verified = !!motion && r.homed && r.settings['$22'] === '1' && tx > 0 && ty > 0;
+    // No motion: a file with relative moves, its travel cannot be worked out beforehand
+    if (!motion) {
+      /* the caller warns */
+    } else if (verified) {
       const p = checkMachineTravel(motion, g.wco.current, g.status.mpos, { x: tx, y: ty });
       if (p) problems.push(t('check.travel', { axis: p.axis, lo: p.lo.toFixed(1), hi: p.hi.toFixed(1), min: p.min.toFixed(1), max: p.max.toFixed(1) }));
     } else if (!insideBed(motion, machine)) problems.push(outOfBedText(motion));
@@ -1277,7 +1313,7 @@ export function App() {
         if (airLayers.length) note += `\n\n⚠ ${t('job.airNotEnabled', { layers: airLayers.join(', ') })}`;
       }
       if (runSelected) note += `\n\n${t('job.selectedOnly', { n: selItems.length })}`;
-      if (!confirm(t('job.confirmStart', { n: j.lines.length, time: fmtTime(j.seconds) }) + note)) return;
+      if (!(await confirmRun(t('job.confirmStart', { n: j.lines.length, time: fmtTime(j.seconds) }) + note))) return;
       const start = startPoint(jobOpt);
       await sendJob(j.lines, start, start);
     } catch (e) {
@@ -1285,8 +1321,54 @@ export function App() {
     }
   }
 
+  /**
+   * The last question before a job starts: a plain confirm, or the machine's checklist
+   * (every item must be ticked) when it has one.
+   */
+  function confirmRun(message: string): Promise<boolean> {
+    const list = (machine.checklist ?? []).map((l) => l.trim()).filter(Boolean);
+    if (!list.length) return Promise.resolve(confirm(message));
+    return new Promise((resolve) => setAskRun({ message, items: list, resolve }));
+  }
+
+  /** File → Run G-code file: check it, then show it in the preview window to run */
+  async function openGcodeFile() {
+    try {
+      const f = await window.laser.openText('gcode');
+      if (!f) return;
+      const c = checkGcodeFile(f.text);
+      if (!c.lines.length) return alert(t('rf.empty'));
+      if (c.inches) return alert(t('rf.inches'));
+      if (c.dollar.length) return alert(t('rf.dollar', { lines: c.dollar.slice(0, 5).join(', ') + (c.dollar.length > 5 ? '…' : '') }));
+      setPreviewDlg({ lines: c.lines, start: g.connected ? { ...g.status.wpos } : { x: 0, y: 0 }, initialLine: 0, file: f.name });
+    } catch (e) {
+      alert(errorText(e));
+    }
+  }
+
+  /** Run a G-code file as it is (the design's origin and settings do not apply) */
+  async function runFile(name: string, lines: string[]) {
+    try {
+      const c = checkGcodeFile(lines.join('\n'));
+      const b = gcodeBounds(lines);
+      const motion = c.relative || !Number.isFinite(b.minX + b.minY + b.maxX + b.maxY) ? null : b;
+      const ready = await machineReady('file', motion);
+      if (!ready.ok) return;
+      let note = !motion ? `\n\n⚠ ${t('rf.relative')}` : ready.unverified ? `\n\n${t('job.unverifiedTravel')}` : '';
+      if (!(await confirmRun(t('rf.confirm', { name, n: c.lines.length }) + note))) return;
+      setPreviewDlg(null);
+      const here = { ...g.status.wpos };
+      await sendJob(c.lines, here, here);
+    } catch (e) {
+      alert(errorText(e));
+    }
+  }
+
   /** Hand a job to the controller, with progress and "return to start" set up. */
   async function sendJob(lines: string[], start: Pt, returnTo: Pt) {
+    // Overrides stay in GRBL until a reset: every job starts at 100 % speed and power
+    await window.laser.realtime(OVR.feedReset);
+    await window.laser.realtime(OVR.powerReset);
     setPlan(progressPlan(lines, machine.travelSpeed));
     jobStart.current = returnTo;
     jobClock.current = { start: Date.now(), pausedAt: 0, pausedTotal: 0, end: 0 };
@@ -1319,7 +1401,7 @@ export function App() {
       const ready = await machineReady('job', gcodeBounds(r.lines));
       if (!ready.ok) return;
       const note = ready.unverified ? `\n\n${t('job.unverifiedTravel')}` : '';
-      if (!confirm(t('pv.runFromConfirm', { n: from + 1, total, x: r.from.x.toFixed(1), y: r.from.y.toFixed(1) }) + note)) return;
+      if (!(await confirmRun(t('pv.runFromConfirm', { n: from + 1, total, x: r.from.x.toFixed(1), y: r.from.y.toFixed(1) }) + note))) return;
       setPreviewDlg(null);
       g.push(t('pv.resuming', { n: from + 1, total }));
       // The resumed job keeps the original job's start as the place to return to after STOP
@@ -1338,6 +1420,12 @@ export function App() {
   }
 
   const canMove = g.connected && !running && !g.stopping;
+  /** Send a macro's G-code (refused while a job runs, like every manual command) */
+  function runMacro(m: Macro) {
+    const lines = userLines(m.gcode);
+    if (!lines.length || !canMove) return;
+    g.send(lines);
+  }
   const jog = (dx: number, dy: number) => g.send(`$J=G91 G21 X${(dx * jogStep).toFixed(3)} Y${(dy * jogStep).toFixed(3)} F${jogFeed}`);
   /** Move the head to a work position on the bed (laser off) */
   function goTo(x: number, y: number) {
@@ -1372,6 +1460,7 @@ export function App() {
         { sep: true },
         { label: t('menu.import'), shortcut: 'Ctrl+I', action: () => importFiles() },
         { label: t('menu.exportGcode'), action: exportGcode, disabled: !items.length },
+        { label: t('rf.menu'), action: openGcodeFile, disabled: running },
         { sep: true },
         { label: t('menu.library'), action: () => setLibDlg({}) },
         { label: t('menu.testGrid'), action: () => setTestOpen(true) },
@@ -1488,6 +1577,9 @@ export function App() {
         { label: t('mv.goto'), action: () => setBottomTab('move') },
         { label: t('jobp.userSet'), action: () => (setUserOrigin({ x: +g.status.wpos.x.toFixed(2), y: +g.status.wpos.y.toFixed(2) }), setOriginMode('user')), disabled: !g.connected },
         { sep: true },
+        { label: t('mac.title'), sub: [...macros.map((m, i) => ({ label: m.name || t('mac.newName', { n: i + 1 }), shortcut: i < 9 ? t('mac.shortcut', { n: i + 1 }) : undefined, action: () => runMacro(m), disabled: !canMove })), ...(macros.length ? [{ sep: true } as MenuItem] : []), { label: t('mac.edit'), action: () => setMacroOpen(true) }] },
+        { label: t('opt.menu'), action: () => setOptOpen(true) },
+        { label: t('gs.menu'), action: () => setGsOpen(true) },
         { label: t('ms.open'), action: () => setMachineOpen(true) },
       ],
     },
@@ -1605,6 +1697,7 @@ export function App() {
         [t('keys.numpad'), t('keys.jog')],
         ['Alt+←↑→↓', t('keys.jog')],
         ['Alt+L', t('mv.click')],
+        ['Ctrl+Shift+1…9', t('mac.title')],
         ['F1', t('keys.title')],
       ],
     },
@@ -1831,6 +1924,8 @@ export function App() {
                         machine={machine}
                         openSettings={() => setMachineOpen(true)}
                         onPreview={openPreview}
+                        openOptimize={() => setOptOpen(true)}
+                        openGrbl={() => setGsOpen(true)}
                       />
                     </>
                   ),
@@ -1839,6 +1934,7 @@ export function App() {
                   id: 'move',
                   label: t('side.move'),
                   content: (
+                    <>
                     <JogPanel
                       g={g}
                       jog={jog}
@@ -1856,6 +1952,8 @@ export function App() {
                       pickOnCanvas={pickGoto}
                       picking={tool === 'goto'}
                     />
+                    <MacroPanel macros={macros} disabled={!canMove} run={runMacro} edit={() => setMacroOpen(true)} />
+                    </>
                   ),
                 },
                 { id: 'console', label: t('side.console'), content: <ConsolePanel g={g} locked={running} /> },
@@ -1878,6 +1976,17 @@ export function App() {
           onClose={() => setCutDlg(null)}
         />
       )}
+      {gsOpen && <GrblSettingsDialog demo={gsDemo} connected={g.connected} busy={running || g.stopping} send={(l) => g.send(l)} onClose={() => setGsOpen(false)} />}
+      {optOpen && <OptimizeDialog value={optimize} onChange={setOptimize} onClose={() => setOptOpen(false)} />}
+      {macroOpen && <MacroDialog macros={macros} onChange={setMacros} onClose={() => setMacroOpen(false)} />}
+      {askRun && (
+        <ChecklistDialog
+          message={askRun.message}
+          items={askRun.items}
+          onOk={() => (askRun.resolve(true), setAskRun(null))}
+          onCancel={() => (askRun.resolve(false), setAskRun(null))}
+        />
+      )}
       {machineOpen && <MachineDialog machine={machine} setMachine={setMachine} onClose={() => setMachineOpen(false)} />}
       {keysOpen && <ShortcutsDialog groups={shortcutGroups} onClose={() => setKeysOpen(false)} />}
       {toolDlg === 'offset' && <OffsetDialog onOk={offsetSelected} onClose={() => setToolDlg(null)} />}
@@ -1894,6 +2003,8 @@ export function App() {
           bedW={machine.bedW}
           bedH={machine.bedH}
           canRun={canMove}
+          file={previewDlg.file}
+          onRunFile={previewDlg.file ? () => runFile(previewDlg.file!, previewDlg.lines) : undefined}
           onRunFrom={(line, sim) => runFrom(previewDlg.lines, previewDlg.start, line, sim.lines.length)}
           onClose={() => setPreviewDlg(null)}
         />
@@ -1968,6 +2079,8 @@ export function App() {
           </span>
         )}
         {busy && <span>{busy}</span>}
+        {ovDemo && <OverrideBar ov={ovDemo} disabled={false} />}
+        {g.connected && (running || (g.status.ov && (g.status.ov.feed !== 100 || g.status.ov.power !== 100))) && <OverrideBar ov={g.status.ov} disabled={g.stopping} />}
         <span className="spacer" />
         <span className="st-machine" title={t('st.machineTip')}>
           <span className={`dot ${g.connected ? 'on' : ''}`} /> {g.connected ? g.status.state : t('status.disconnected')}

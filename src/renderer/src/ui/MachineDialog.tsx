@@ -39,6 +39,22 @@ export function MachineDialog({ machine: m, setMachine, onClose }: { machine: Ma
         </div>
         <h4>{t('ms.engraving')}</h4>
         <ScanOffsetTable machine={m} setMachine={setMachine} />
+        <h4 title={t('ms.gcodeTip')}>{t('ms.jobGcode')}</h4>
+        <p className="muted small">{t('ms.gcodeTip')}</p>
+        <div className="grid2 gcode-boxes">
+          <label>{t('ms.startGcode')}</label>
+          <label>{t('ms.endGcode')}</label>
+          <textarea rows={3} spellCheck={false} value={m.startGcode ?? ''} onChange={(e) => set({ startGcode: e.target.value })} />
+          <textarea rows={3} spellCheck={false} value={m.endGcode ?? ''} onChange={(e) => set({ endGcode: e.target.value })} />
+        </div>
+        <h4 title={t('ms.checklistTip')}>{t('ms.checklist')}</h4>
+        <p className="muted small">{t('ms.checklistTip')}</p>
+        <textarea
+          rows={3}
+          placeholder={t('ms.checklistPh')}
+          value={(m.checklist ?? []).join('\n')}
+          onChange={(e) => set({ checklist: e.target.value.split('\n').slice(0, 20) })}
+        />
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button className="go" onClick={onClose}>
             {t('common.close')}

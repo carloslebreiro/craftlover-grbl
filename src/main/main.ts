@@ -99,6 +99,7 @@ ipcMain.handle('grbl:check', async () => {
   return { state: grbl.machineState, settings, jobActive: grbl.jobActive, homed: grbl.homed };
 });
 // Positioning beam (Fire): stays on until switched off; turned off before jobs, on STOP and disconnect
+ipcMain.handle('grbl:readSettings', () => grbl.readSettings());
 ipcMain.handle('grbl:fire', (_e, on: boolean, s: number, maxS = 0) => (on ? grbl.fire(s, maxS * 1000) : grbl.fireOff()));
 
 // Native dialog labels follow the language chosen in the UI
@@ -128,10 +129,32 @@ ipcMain.handle('file:open', async () => {
   );
 });
 
-ipcMain.handle('file:saveText', async (_e, defaultName: string, text: string, kind: 'gcode' | 'project' = 'gcode') => {
+const TEXT_FILTERS: Record<'gcode' | 'settings', Electron.FileFilter[]> = {
+  gcode: [{ name: 'G-code', extensions: ['gcode', 'nc', 'gc', 'ngc', 'txt'] }],
+  settings: [{ name: 'GRBL $$', extensions: ['txt', 'nc'] }],
+};
+
+/** Open a G-code file (to run it) or a GRBL settings backup. Read only, at most 50 MB. */
+ipcMain.handle('file:openText', async (_e, kind: 'gcode' | 'settings') => {
+  const r = await dialog.showOpenDialog(win!, {
+    properties: ['openFile'],
+    filters: [...(TEXT_FILTERS[kind] ?? TEXT_FILTERS.gcode), { name: dt().all, extensions: ['*'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const st = await stat(r.filePaths[0]);
+  if (st.size > 50 * 1024 * 1024) throw new Error('FILE_TOO_BIG');
+  return { name: path.basename(r.filePaths[0]), text: await readFile(r.filePaths[0], 'utf8') };
+});
+
+ipcMain.handle('file:saveText', async (_e, defaultName: string, text: string, kind: 'gcode' | 'project' | 'settings' = 'gcode') => {
   const r = await dialog.showSaveDialog(win!, {
     defaultPath: defaultName,
-    filters: kind === 'project' ? [{ name: dt().project, extensions: ['lzr'] }] : [{ name: 'G-code', extensions: ['gcode', 'nc'] }],
+    filters:
+      kind === 'project'
+        ? [{ name: dt().project, extensions: ['lzr'] }]
+        : kind === 'settings'
+          ? [{ name: 'GRBL $$', extensions: ['txt'] }]
+          : [{ name: 'G-code', extensions: ['gcode', 'nc'] }],
   });
   if (r.canceled || !r.filePath) return false;
   await writeFile(r.filePath, text, 'utf8');

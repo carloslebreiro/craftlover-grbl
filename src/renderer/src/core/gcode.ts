@@ -1,5 +1,6 @@
 import type { Bounds, Item, JobOptions, Layer, MachineProfile, Polyline, Pt } from './types';
-import { anchorPoint, copyOffsets, isEmpty, itemsBounds, optimizeOrder, placedPaths } from './geometry';
+import { anchorPoint, copyOffsets, isEmpty, itemsBounds, placedPaths } from './geometry';
+import { DEFAULT_OPTIMIZE, orderCutPaths, userLines } from './optimize';
 import { rasterize, type Raster } from './raster';
 import { kerfOffset } from './kerf';
 import { scanOffsetFor } from './scanOffset';
@@ -139,6 +140,9 @@ export function generateJob(
 
   out.push('; CraftLover GRBL - G-code for GRBL 1.1 (laser mode $32=1)');
   out.push(`; Created ${new Date().toISOString()}`);
+  // The machine's own start G-code runs first; the setup lines after it restore the modes the job relies on
+  const startUser = userLines(m.startGcode);
+  if (startUser.length) out.push('; Start G-code (machine settings)', ...startUser);
   out.push('G90 G21', 'G17', 'M5 S0');
 
   for (const { layer, items: its } of orderedWork(items, layers)) {
@@ -183,24 +187,28 @@ export function generateJob(
 
   /** Follow the vector paths of the objects (cut / score / outline). `cutOpts`: tabs, lead-in, overcut, perforation. */
   function traceGcode(its: Item[], layer: Layer, kerf: number, cutOpts: boolean) {
-    const all: Polyline[] = [];
+    /** Paths per object copy (kept apart for "finish one object first") */
+    const groups: Polyline[][] = [];
     const nTabs = cutOpts ? Math.max(0, Math.round(layer.tabCount ?? 0)) : 0;
     const lead = cutOpts ? Math.max(0, layer.leadIn ?? 0) : 0;
     const over = cutOpts ? Math.max(0, layer.overcut ?? 0) : 0;
     const perf = cutOpts && layer.perforate ? { on: layer.perfOn ?? 1, off: layer.perfOff ?? 1 } : null;
     for (const it of its)
-      for (const o of copyOffsets(it))
+      for (const o of copyOffsets(it)) {
+        const all: Polyline[] = [];
         // Kerf: grow part outlines / shrink holes by half the beam width (per object, so
         // holes are recognised inside their own part)
         for (const pl of kerfOffset(placedPaths(it, { x: o.x + off.x, y: o.y + off.y }), kerf))
           // Holding tabs: leave short uncut gaps so parts stay in the sheet
           if (nTabs) all.push(...addTabs(pl, nTabs, layer.tabWidth ?? 0.5));
           else all.push(pl);
+        groups.push(all);
+      }
     // Closed paths of the layer tell material from scrap (where a lead-in may start)
-    const areas = lead > 0 ? all.filter(isClosed) : [];
+    const areas = lead > 0 ? groups.flat().filter(isClosed) : [];
     const s = S(layer, 1);
     let first = true;
-    for (const ordered of optimizeOrder(all, pos)) {
+    for (const ordered of orderCutPaths(groups, pos, opt.optimize ?? DEFAULT_OPTIMIZE)) {
       if (ordered.length < 2) continue;
       const pl = lead > 0 || over > 0 ? leadAndOvercut(ordered, lead, over, areas) : ordered;
       g0(pl[0]);
@@ -296,6 +304,8 @@ export function generateJob(
   const finish = opt.finish ?? 'start';
   if (finish === 'start') g0(startPos);
   else if (finish === 'zero') g0({ x: 0, y: 0 });
+  const endUser = userLines(m.endGcode);
+  if (endUser.length) out.push('; End G-code (machine settings)', ...endUser);
   out.push('M2');
   return { lines: out, bounds: jobBounds(items, opt), motion: gcodeBounds(out), seconds, preview: { cut, travel } };
 }

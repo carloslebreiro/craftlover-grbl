@@ -1,3 +1,4 @@
+import type { OptimizeOptions } from './optimize';
 /** All coordinates are in mm. Y points up (origin at the machine's front-left corner, like GRBL). */
 export interface Pt {
   x: number;
@@ -171,6 +172,12 @@ export interface MachineProfile {
    * by this much in its own direction, so lines going left and right line up again.
    */
   scanOffsets?: { speed: number; offset: number }[];
+  /** G-code sent at the start of every job (before the app's own setup lines) */
+  startGcode?: string;
+  /** G-code sent at the end of every job (after the return move) */
+  endGcode?: string;
+  /** Things to check before a job starts; every item must be ticked (empty = no checklist) */
+  checklist?: string[];
 }
 
 /** absolute: design coordinates = work coordinates; current: anchored at the head; user: anchored at a saved point */
@@ -189,6 +196,8 @@ export interface JobOptions {
   userOrigin?: Pt;
   /** Where the head goes after the job (default: back to the start) */
   finish?: FinishPos;
+  /** Cut path optimisation (line work and outlines); defaults to DEFAULT_OPTIMIZE */
+  optimize?: OptimizeOptions;
 }
 
 export interface Bounds {

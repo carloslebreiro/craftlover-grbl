@@ -88,12 +88,28 @@ function contains(outer: Bounds, inner: Bounds) {
   );
 }
 
+/** How cut paths are put in order (see OptimizeOptions in optimize.ts). */
+export interface OrderOptions {
+  /** Pick the nearest path next (off: keep the drawing order) */
+  nearest?: boolean;
+  /** Paths inside another path are cut first, so parts don't drop or shift */
+  insideFirst?: boolean;
+  /** Closed paths may start at any vertex (the nearest one) */
+  bestStart?: boolean;
+  /** Open paths may be cut backwards when the far end is closer */
+  bestDirection?: boolean;
+}
+
 /**
- * Cut ordering: paths inside another path are always cut before the outer outline
- * (so parts don't drop or shift); otherwise pick the nearest path to reduce travel.
- * Closed paths may start at any vertex; open paths may be reversed.
+ * Cut ordering: paths inside another path are cut before the outer outline (so parts don't
+ * drop or shift); otherwise pick the nearest path to reduce travel. Closed paths may start at
+ * any vertex; open paths may be reversed. Each of these can be switched off with `o`.
  */
-export function optimizeOrder(paths: Polyline[], start: Pt = { x: 0, y: 0 }): Polyline[] {
+export function optimizeOrder(paths: Polyline[], start: Pt = { x: 0, y: 0 }, o: OrderOptions = {}): Polyline[] {
+  const nearest = o.nearest !== false;
+  const insideFirst = o.insideFirst !== false;
+  const bestStart = o.bestStart !== false;
+  const bestDir = o.bestDirection !== false;
   const items = paths
     .filter((p) => p.length > 1)
     .map((p) => ({ p, b: pathsBounds([p]), closed: dist2(p[0], p[p.length - 1]) < 1e-6 }));
@@ -108,22 +124,27 @@ export function optimizeOrder(paths: Polyline[], start: Pt = { x: 0, y: 0 }): Po
     for (let i = 0; i < items.length; i++) {
       if (done[i]) continue;
       // An inner path is still uncut → this one must wait
-      let blocked = false;
-      for (let j = 0; j < items.length && !blocked; j++)
-        if (!done[j] && j !== i && contains(items[i].b, items[j].b)) blocked = true;
-      if (blocked) continue;
+      if (insideFirst) {
+        let blocked = false;
+        for (let j = 0; j < items.length && !blocked; j++)
+          if (!done[j] && j !== i && contains(items[i].b, items[j].b)) blocked = true;
+        if (blocked) continue;
+      }
       const pl = items[i].p;
       if (items[i].closed) {
-        for (let k = 0; k < pl.length - 1; k++) {
+        const last = bestStart ? pl.length - 1 : 1;
+        for (let k = 0; k < last; k++) {
           const d = dist2(cur, pl[k]);
           if (d < bestD) (bestD = d), (best = i), (bestIdx = k), (bestRev = false);
         }
       } else {
         const d0 = dist2(cur, pl[0]);
-        const d1 = dist2(cur, pl[pl.length - 1]);
+        const d1 = bestDir ? dist2(cur, pl[pl.length - 1]) : Infinity;
         if (d0 < bestD) (bestD = d0), (best = i), (bestIdx = 0), (bestRev = false);
         if (d1 < bestD) (bestD = d1), (best = i), (bestIdx = 0), (bestRev = true);
       }
+      // Drawing order: the first path that may go now
+      if (!nearest) break;
     }
     if (best < 0) {
       // Identical bounding boxes block each other: take the first uncut path
