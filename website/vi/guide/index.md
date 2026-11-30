@@ -24,13 +24,13 @@ Lần đầu mở app, trình cài đặt ngắn sẽ hỏi:
 
 Mọi thứ đều đổi lại được trong **Laser → Cài đặt máy**, và thêm máy khác ở **Laser → Máy → Thêm máy…**
 
-## 4. Lần khắc đầu tiên
+## 4. Cập nhật
 
-1. **Nhập file** SVG, DXF, PDF hoặc ảnh, hoặc kéo file thả vào cửa sổ.
-2. Mỗi màu thành một **lớp**. Chọn chế độ (Nét, Tô, Ảnh), tốc độ và công suất.
-3. Lấy nét laser trên bề mặt vật liệu.
-4. Bấm **Chạy khung** để tia mờ chạy quanh viền, xem hình sẽ nằm ở đâu.
-5. Bấm **Bắt đầu**.
+App tự kiểm tra bản mới mỗi khi mở (có thể tắt) và khi bạn chọn **Trợ giúp → Kiểm tra bản cập nhật…**. Khi có bản mới, nút **⬆ Bản mới** hiện ở góc trên bên phải. Bản cập nhật tải về trong nền; bấm **Khởi động lại và cài** khi tiện. App không bao giờ cài khi máy đang chạy job.
+
+## Tiếp theo
+
+Làm theo [Lần khắc đầu tiên](./first-job) để cắt và khắc sản phẩm đầu tiên.
 
 ::: danger An toàn
 Không bao giờ để máy laser chạy khi không có người trông, đeo kính đúng bước sóng laser và để bình chữa cháy gần máy.

@@ -24,13 +24,13 @@ The first time the app opens, a short setup wizard asks:
 
 You can change all of this later in **Laser → Machine settings**, and add more machines from **Laser → Machine → Add machine…**
 
-## 4. Your first job
+## 4. Updates
 
-1. **Import** an SVG, DXF, PDF or image, or drag the file onto the window.
-2. Each colour becomes a **layer**. Set its mode (Line, Fill, Image), speed and power.
-3. Focus the laser on the material.
-4. Click **Frame** to trace the outline with a faint beam and check where the job lands.
-5. Click **Start**.
+The app checks for a new version when it starts (you can turn this off) and from **Help → Check for updates…**. A **⬆ Update** button appears at the top right when there is one. Updates download in the background; click **Restart and install** when it suits you. It is never installed while a job runs.
+
+## Next
+
+Follow [Your first job](./first-job) to cut and engrave your first piece.
 
 ::: danger Safety
 Never leave a running laser alone, wear glasses made for your laser's wavelength, and keep a fire extinguisher close.

@@ -38,7 +38,36 @@ export default defineConfig({
               text: 'Getting started',
               items: [
                 { text: 'Install', link: '/guide/' },
+                { text: 'Your first job', link: '/guide/first-job' },
                 { text: 'Supported machines', link: '/guide/machines' },
+                { text: 'Machine setup', link: '/guide/machine-setup' },
+              ],
+            },
+            {
+              text: 'Design',
+              items: [
+                { text: 'The workspace', link: '/guide/workspace' },
+                { text: 'Importing files', link: '/guide/import' },
+                { text: 'Text, QR codes and serial numbers', link: '/guide/text' },
+                { text: 'Arranging and editing shapes', link: '/guide/arrange' },
+              ],
+            },
+            {
+              text: 'Laser',
+              items: [
+                { text: 'Layers and cut settings', link: '/guide/layers' },
+                { text: 'Image engraving', link: '/guide/images' },
+                { text: 'Running a job', link: '/guide/running' },
+                { text: 'Materials and tests', link: '/guide/materials' },
+                { text: 'Rotary and special tools', link: '/guide/rotary' },
+              ],
+            },
+            {
+              text: 'Reference',
+              items: [
+                { text: 'Keyboard shortcuts', link: '/guide/shortcuts' },
+                { text: 'Troubleshooting', link: '/guide/troubleshooting' },
+                { text: 'Safety', link: '/guide/safety' },
               ],
             },
           ],
@@ -64,7 +93,36 @@ export default defineConfig({
               text: 'Bắt đầu',
               items: [
                 { text: 'Cài đặt', link: '/vi/guide/' },
+                { text: 'Lần khắc đầu tiên', link: '/vi/guide/first-job' },
                 { text: 'Máy được hỗ trợ', link: '/vi/guide/machines' },
+                { text: 'Cài đặt máy', link: '/vi/guide/machine-setup' },
+              ],
+            },
+            {
+              text: 'Thiết kế',
+              items: [
+                { text: 'Màn hình làm việc', link: '/vi/guide/workspace' },
+                { text: 'Nhập file', link: '/vi/guide/import' },
+                { text: 'Chữ, mã QR và số serial', link: '/vi/guide/text' },
+                { text: 'Sắp xếp và chỉnh hình', link: '/vi/guide/arrange' },
+              ],
+            },
+            {
+              text: 'Laser',
+              items: [
+                { text: 'Lớp và cài đặt cắt', link: '/vi/guide/layers' },
+                { text: 'Khắc ảnh', link: '/vi/guide/images' },
+                { text: 'Chạy job', link: '/vi/guide/running' },
+                { text: 'Vật liệu và bài thử', link: '/vi/guide/materials' },
+                { text: 'Rotary và công cụ đặc biệt', link: '/vi/guide/rotary' },
+              ],
+            },
+            {
+              text: 'Tra cứu',
+              items: [
+                { text: 'Phím tắt', link: '/vi/guide/shortcuts' },
+                { text: 'Xử lý sự cố', link: '/vi/guide/troubleshooting' },
+                { text: 'An toàn', link: '/vi/guide/safety' },
               ],
             },
           ],
