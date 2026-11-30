@@ -1016,4 +1016,11 @@ export const vi: Record<Key, string> = {
   'ms.travel': 'Tốc độ di chuyển G0 (mm/ph)',
   'ms.travelTip': 'Chỉ dùng để ước tính thời gian. G0 luôn chạy ở tốc độ tối đa của GRBL ($110/$111); giá trị này tự đọc từ máy mỗi lần kết nối và trước mỗi job. Muốn đổi tốc độ thật thì sửa trong Cài đặt GRBL ($$).',
   'ms.travelFromGrbl': 'Tốc độ G0 lấy từ GRBL $110/$111: {v} mm/ph',
+  'ip.title': 'Xem trước khi khắc',
+  'ip.none': 'Lớp này chưa có ảnh nào.',
+  'ip.original': 'Ảnh gốc',
+  'ip.dots': 'Điểm thật (1:1)',
+  'ip.dotsTip': 'Mỗi điểm khắc là một điểm màn hình: thấy đúng kiểu chấm thật (cuộn để xem các phần).',
+  'ip.info': '{w} × {h} mm · {cols} × {rows} điểm',
+  'ip.hint': 'Đen = điểm bị đốt. Trên gỗ ảnh thật sẽ tối hơn hình này (mỗi điểm cháy loang ra), nên để vùng mặt khá sáng ở đây.',
 };

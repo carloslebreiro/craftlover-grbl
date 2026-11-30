@@ -1034,4 +1034,11 @@ export const de: Record<Key, string> = {
   'ms.travel': 'Verfahrgeschwindigkeit G0 (mm/min)',
   'ms.travelTip': 'Nur für Zeitschätzungen. G0 läuft immer mit der Höchstgeschwindigkeit von GRBL ($110/$111); der Wert wird bei jedem Verbinden und vor jedem Auftrag von der Maschine gelesen. Die echte Geschwindigkeit in den GRBL-Einstellungen ($$) ändern.',
   'ms.travelFromGrbl': 'G0-Geschwindigkeit aus GRBL $110/$111: {v} mm/min',
+  'ip.title': 'Gravurvorschau',
+  'ip.none': 'Keine Bilder auf dieser Ebene.',
+  'ip.original': 'Original',
+  'ip.dots': 'Echte Punkte',
+  'ip.dotsTip': 'Ein Gravurpunkt pro Bildschirmpixel: zeigt das echte Punktmuster (zum Bewegen scrollen).',
+  'ip.info': '{w} × {h} mm · {cols} × {rows} Punkte',
+  'ip.hint': 'Schwarz = gebrannt. Auf Holz wird es dunkler als hier (jeder Punkt läuft aus); das Gesicht hier eher hell lassen.',
 };

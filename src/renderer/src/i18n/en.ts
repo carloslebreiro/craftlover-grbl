@@ -1032,6 +1032,13 @@ export const en = {
   'ms.travel': 'Travel speed G0 (mm/min)',
   'ms.travelTip': 'Used for time estimates only. G0 always runs at the GRBL maximum rate ($110/$111); this value is read from the machine on every connect and before every job. Change the real speed in GRBL settings ($$).',
   'ms.travelFromGrbl': 'Travel speed (G0) from GRBL $110/$111: {v} mm/min',
+  'ip.title': 'Engraving preview',
+  'ip.none': 'No image on this layer.',
+  'ip.original': 'Original',
+  'ip.dots': 'Actual dots',
+  'ip.dotsTip': 'One engraved dot per screen pixel: shows the real dot pattern (scroll to move around).',
+  'ip.info': '{w} × {h} mm · {cols} × {rows} dots',
+  'ip.hint': 'Black = burnt. On wood the result looks darker than this (each dot spreads), so keep the face fairly light here.',
 };
 
 export type Key = keyof typeof en;

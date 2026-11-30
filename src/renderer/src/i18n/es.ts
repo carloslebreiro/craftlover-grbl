@@ -1034,4 +1034,11 @@ export const es: Record<Key, string> = {
   'ms.travel': 'Velocidad de desplazamiento G0 (mm/min)',
   'ms.travelTip': 'Solo para estimar tiempos. G0 siempre va a la velocidad máxima de GRBL ($110/$111); este valor se lee de la máquina al conectar y antes de cada trabajo. La velocidad real se cambia en los ajustes GRBL ($$).',
   'ms.travelFromGrbl': 'Velocidad G0 desde GRBL $110/$111: {v} mm/min',
+  'ip.title': 'Vista previa del grabado',
+  'ip.none': 'No hay imágenes en esta capa.',
+  'ip.original': 'Original',
+  'ip.dots': 'Puntos reales',
+  'ip.dotsTip': 'Un punto grabado por píxel de pantalla: muestra el patrón real (desplázate para moverte).',
+  'ip.info': '{w} × {h} mm · {cols} × {rows} puntos',
+  'ip.hint': 'Negro = quemado. En madera el resultado sale más oscuro (cada punto se expande); deja la cara bastante clara aquí.',
 };

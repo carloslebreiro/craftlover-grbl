@@ -2620,6 +2620,7 @@ export function App() {
           toLib={(l) => setLibDlg({ draft: presetFromLayer(l, { machine: machine.name, laser: machine.laser }) })}
           saveColorDefault={saveColorDefault}
           hasColorDefault={(c) => !!colorDefaults[c.toLowerCase()]}
+          items={items}
           onClose={() => setCutDlg(null)}
         />
       )}

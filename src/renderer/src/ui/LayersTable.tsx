@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { Layer, SubLayer } from '../core/types';
+import type { Item, Layer, SubLayer } from '../core/types';
+import { ImagePreview } from './ImagePreview';
 import { kerfFromMeasurement } from '../core/kerf';
 import { t, type Key } from '../i18n';
 import { NumField } from './DesignBars';
@@ -255,6 +256,8 @@ export function CutSettingsDialog(p: {
   /** Save this layer's settings as the default for new layers of its colour */
   saveColorDefault: (l: Layer) => void;
   hasColorDefault: (color: string) => boolean;
+  /** All objects (image layers show a live preview of their pictures) */
+  items?: Item[];
   onClose: () => void;
 }) {
   const [id, setId] = useState(p.initial);
@@ -262,7 +265,7 @@ export function CutSettingsDialog(p: {
   if (!l) return null;
   return (
     <div className="modal-bg" onMouseDown={p.onClose}>
-      <div className="modal cut-settings" onMouseDown={(e) => e.stopPropagation()}>
+      <div className={`modal cut-settings ${l.mode === 'image' && p.items ? 'with-preview' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
         <h3>{t('lt.dialogTitle')}</h3>
         <div className="cut-settings-body">
           <div className="cut-settings-list">
@@ -283,6 +286,11 @@ export function CutSettingsDialog(p: {
               {p.hasColorDefault(l.color) && <span className="muted small">✓ {t('cd.has')}</span>}
             </div>
           </div>
+          {l.mode === 'image' && p.items && (
+            <div className="cut-settings-preview">
+              <ImagePreview layer={l} items={p.items} />
+            </div>
+          )}
         </div>
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button className="go" onClick={p.onClose}>
