@@ -88,6 +88,7 @@ ipcMain.handle('grbl:send', (_e, lines: string[]) => grbl.send(lines));
 ipcMain.handle('grbl:realtime', (_e, b: number | string) => grbl.realtime(b));
 ipcMain.handle('grbl:run', (_e, lines: string[]) => grbl.runJob(lines));
 ipcMain.handle('grbl:pause', () => grbl.pause());
+ipcMain.handle('grbl:waitIdle', () => grbl.waitIdle());
 ipcMain.handle('grbl:resume', () => grbl.resume());
 ipcMain.handle('grbl:abort', () => grbl.abort());
 // Pre-start check: current machine state and fresh $-settings (refused while a job runs)
@@ -119,7 +120,7 @@ ipcMain.handle('file:open', async () => {
   const r = await dialog.showOpenDialog(win!, {
     properties: ['openFile', 'multiSelections'],
     filters: [
-      { name: dt().graphics, extensions: ['svg', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'pdf', 'eps', 'ai'] },
+      { name: dt().graphics, extensions: ['svg', 'dxf', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'pdf', 'eps', 'ai'] },
       { name: dt().all, extensions: ['*'] },
     ],
   });
@@ -197,13 +198,54 @@ const atomicWrite = async (file: string, text: string) => {
   await rename(tmp, file);
 };
 
+// Recent projects: only files the user opened or saved through a dialog are remembered, and
+// only those can be reopened from the list
+const recentFile = () => path.join(app.getPath('userData'), 'recent.json');
+const RECENT_MAX = 10;
+async function readRecent(): Promise<string[]> {
+  try {
+    const v = JSON.parse(await readFile(recentFile(), 'utf8'));
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+async function addRecent(file: string) {
+  const list = [file, ...(await readRecent()).filter((f) => f.toLowerCase() !== file.toLowerCase())].slice(0, RECENT_MAX);
+  await atomicWrite(recentFile(), JSON.stringify(list)).catch(() => {});
+}
+
 ipcMain.handle('file:openProject', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: dt().project, extensions: ['lzr'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
   const text = await readFile(r.filePaths[0], 'utf8');
   projectPath = r.filePaths[0];
+  await addRecent(projectPath);
   return { name: path.basename(projectPath), text };
 });
+
+/** Recent projects that still exist (newest first) */
+ipcMain.handle('project:recent', async () => {
+  const out: { name: string; path: string }[] = [];
+  for (const f of await readRecent()) {
+    try {
+      await stat(f);
+      out.push({ name: path.basename(f), path: f });
+    } catch {
+      /* moved or deleted */
+    }
+  }
+  return out;
+});
+ipcMain.handle('project:openRecent', async (_e, file: string) => {
+  const list = await readRecent();
+  if (!list.includes(file)) throw new Error('NOT_RECENT');
+  const text = await readFile(file, 'utf8');
+  projectPath = file;
+  await addRecent(file);
+  return { name: path.basename(file), text };
+});
+ipcMain.handle('project:clearRecent', () => atomicWrite(recentFile(), '[]'));
 
 /** Save the project: to the current file, or via a dialog for "Save as" / a new project. */
 ipcMain.handle('project:save', async (_e, text: string, saveAs: boolean, defaultName: string) => {
@@ -215,6 +257,7 @@ ipcMain.handle('project:save', async (_e, text: string, saveAs: boolean, default
   }
   await atomicWrite(file, text);
   projectPath = file;
+  await addRecent(file);
   return { name: path.basename(file) };
 });
 

@@ -39,7 +39,8 @@ import { rasterize } from '../core/raster';
 import { advanceVars, DEFAULT_VARS, expandVars, hasVars, normalizeVars, type VarState } from '../core/varText';
 import { CircularArrayDialog, ClosePathsDialog, GridArrayDialog, OffsetDialog, type CircularSpec, type GridSpec, type OffsetSpec } from './ToolDialogs';
 import { clampFireMax } from './Panels';
-import { AirBadge, ConnectionPanel, ConsolePanel, ItemPanel, JobPanel, JogPanel, type SavedPos } from './Panels';
+import { AirBadge, ConnectionPanel, ConsolePanel, DEFAULT_REPEAT, ItemPanel, JobPanel, JogPanel, type RepeatOptions, type SavedPos } from './Panels';
+import { importDxf } from '../io/dxf';
 import { CutSettingsDialog, LayersTable } from './LayersTable';
 import { MachineDialog, ShortcutsDialog } from './MachineDialog';
 import { ChecklistDialog, GrblSettingsDialog, MacroDialog, MacroPanel, normalizeMacros, OptimizeDialog, OverrideBar, type Macro } from './RunDialogs';
@@ -350,6 +351,21 @@ export function App() {
   const [textPath, setTextPath] = useState<{ text: Item; path: Item; applied: boolean } | null>(null);
   const [snapObjects, setSnapObjects] = useStored('snapObjects', true);
   const [wireframe, setWireframe] = useStored('wireframe', false);
+  // ---------- Phase 10: repeat, job counter, continuous frame, recent projects ----------
+  const [repeat, setRepeat] = useStored<RepeatOptions>('repeat', DEFAULT_REPEAT);
+  const [jobCount, setJobCount] = useStored('jobCount', 0);
+  const [frameLoop, setFrameLoop] = useStored('frameLoop', false);
+  /** A continuous frame is going round (true until it is stopped) */
+  const [framing, setFraming] = useState(false);
+  const framingRef = useRef(false);
+  const [recent, setRecent] = useState<{ name: string; path: string }[]>([]);
+  const refreshRecent = () => window.laser?.recentProjects?.().then(setRecent).catch(() => {});
+  useEffect(() => {
+    refreshRecent();
+  }, []);
+  /** Runs still to go in a repeated job (0 = none) and which run is going */
+  const repeatRef = useRef({ left: 0, n: 0, total: 0 });
+  const [repeatInfo, setRepeatInfo] = useState<{ n: number; total: number; waitUntil: number } | null>(null);
   /** Custom keyboard shortcuts: menu command (its text key) → key combination */
   const [shortcuts, setShortcuts] = useStored<Record<string, string>>('shortcuts', {});
   const [laserDlg, setLaserDlg] = useState<'center' | 'printcut' | 'interval' | 'keys' | null>(null);
@@ -485,6 +501,13 @@ export function App() {
   useEffect(() => {
     const p = g.progress;
     if (p?.state === 'aborted' && p.reason === 'stopped') setReturnOffer(jobStart.current);
+    if (p?.state === 'done') setJobCount(jobCount + 1);
+    // A stopped or failed run ends the repeat
+    if (p?.state === 'aborted' || p?.state === 'failed') {
+      repeatRef.current.left = 0;
+      setRepeatInfo(null);
+    }
+    if (p?.state === 'done' && repeatRef.current.left > 0) nextRepeat();
     // Variable text: the next piece gets the next serial number / CSV row
     if (p?.state === 'done' && vars.advance && items.some((i) => i.text && hasVars(i.text.text))) {
       const nv = advanceVars(vars);
@@ -496,6 +519,14 @@ export function App() {
   }, [g.progress?.state]);
   useEffect(() => {
     if (!g.connected) setReturnOffer(null);
+    // Home after connecting (machine option): the board resets when the port opens, so wait for it
+    if (!g.connected || !machine.homeOnConnect) return;
+    const id = setTimeout(() => {
+      g.push(t('ms.homingNow'));
+      g.send('$H');
+    }, 2500);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g.connected]);
   /** Manual return after STOP: only when the controller has finished stopping and is Idle */
   function returnToStart() {
@@ -562,6 +593,12 @@ export function App() {
         };
         if (ext === 'svg') {
           addSvg(f.name, importSvg(new TextDecoder().decode(f.data)));
+        } else if (ext === 'dxf') {
+          const d = importDxf(new TextDecoder().decode(f.data));
+          addSvg(f.name, d, 'DXF');
+          const sk = Object.entries(d.skipped).map(([k, n]) => `${k} ×${n}`);
+          if (sk.length) g.push(t('import.dxfSkipped', { name: f.name, list: sk.join(', ') }));
+          if (d.unit !== 1) g.push(t('import.dxfUnits', { name: f.name, k: d.unit }));
         } else if (ext === 'pdf' || ext === 'ai' || ext === 'eps') {
           // EPS is converted to PDF by Ghostscript (vectors preserved), then read like a PDF
           const pdf = ext === 'eps' ? await window.laser.epsToPdf(f.data) : f.data;
@@ -595,7 +632,7 @@ export function App() {
    * with the original color (stroke → line mode, fill-only → fill mode), so a design that uses
    * red for cuts and black for engraving lands on two layers ready to set up. One undo step.
    */
-  function addSvg(fileName: string, svg: ReturnType<typeof importSvg>) {
+  function addSvg(fileName: string, svg: ReturnType<typeof importSvg>, kind = 'SVG') {
     const ids: string[] = [];
     hist.commit((d) => {
       const right = d.items.reduce((m, i) => Math.max(m, itemBounds(i).maxX), 0);
@@ -608,7 +645,7 @@ export function App() {
         const l: Layer = {
           ...baseLayer,
           id: uid(),
-          name: t('layer.svgColor', { color }),
+          name: t('layer.svgColor', { kind, color }),
           color,
           mode,
           // Low, safe defaults: the user sets real values (or loads a preset) before running
@@ -1178,6 +1215,7 @@ export function App() {
       setSavedDoc(doc);
       window.laser.autosaveClear();
       g.push(t('project.saved', { name: r.name }));
+      refreshRecent();
     } catch (e) {
       alert(errorText(e));
     }
@@ -1195,10 +1233,25 @@ export function App() {
     window.laser.autosaveClear();
   }
 
+  async function openRecent(file: string) {
+    if (dirty && !confirm(t('project.discard'))) return;
+    try {
+      const f = await window.laser.openRecent(file);
+      loadProjectText(f);
+    } catch (e) {
+      alert(t('project.openFailed', { msg: errorText(e) }));
+    }
+    refreshRecent();
+  }
+
   async function openProject() {
     if (dirty && !confirm(t('project.discard'))) return;
     const f = await window.laser.openProject();
     if (!f) return;
+    loadProjectText(f);
+    refreshRecent();
+  }
+  function loadProjectText(f: { name: string; text: string }) {
     try {
       const p = parseProject(f.text);
       const doc = { items: p.items, layers: p.layers };
@@ -1466,10 +1519,17 @@ export function App() {
       }
       if (cmd === 'cutDlg') setCutDlg(r[0]);
       if (cmd === 'laserDlg') setLaserDlg(r[0]);
+      if (cmd === 'repeat') setRepeat(r[0]);
+      if (cmd === 'activeLayer') setActiveLayerId(layers[r[0]].id);
+      if (cmd === 'jobCount') setJobCount(r[0]);
+      if (cmd === 'recent') setRecent(r[0]);
+      if (cmd === 'repeatInfo') setRepeatInfo(r[0]);
+      if (cmd === 'framing') setFraming(!!r[0]);
       if (cmd === 'machineDlg') setMachineOpen(true);
       if (cmd === 'wire') setWireframe(!!r[0]);
       if (cmd === 'keys') setShortcuts(r[0]);
       if (cmd === 'scrollEl') document.querySelector(r[0])?.scrollTo(0, 1e6);
+      if (cmd === 'intoView') document.querySelectorAll(r[0]).forEach((e) => e.scrollIntoView({ block: 'center' }));
       if (cmd === 'interval') createIntervalTest({ ...(await import('../core/laserTools')).DEFAULT_INTERVAL_TEST, ...(r[0] ?? {}) });
     }
     if (name === 'p6') {
@@ -1617,6 +1677,44 @@ export function App() {
     }
   }
 
+  const buildJobRef = useRef(buildJob);
+  buildJobRef.current = buildJob;
+  /** Repeated job: start the next run after the delay, or once the user says the next piece is ready */
+  function nextRepeat() {
+    const r = repeatRef.current;
+    const go = async () => {
+      if (r.left <= 0) return;
+      if (repeat.ask && !confirm(t('rep.next', { n: r.n + 1, total: r.total }))) {
+        r.left = 0;
+        setRepeatInfo(null);
+        g.push(t('rep.cancelled'));
+        return;
+      }
+      r.left--;
+      r.n++;
+      setRepeatInfo({ n: r.n, total: r.total, waitUntil: 0 });
+      try {
+        // Rebuilt, so variable text has its next serial number
+        const j = buildJobRef.current();
+        g.push(t('rep.running', { n: r.n, total: r.total }));
+        const start = startPoint(jobOpt);
+        await sendJob(j.lines, start, start);
+      } catch (e) {
+        r.left = 0;
+        setRepeatInfo(null);
+        alert(errorText(e));
+      }
+    };
+    const wait = repeat.ask ? 300 : Math.max(0.3, repeat.delay) * 1000;
+    setRepeatInfo({ n: r.n, total: r.total, waitUntil: Date.now() + wait });
+    setTimeout(go, wait);
+  }
+  function cancelRepeat() {
+    repeatRef.current.left = 0;
+    setRepeatInfo(null);
+    g.push(t('rep.cancelled'));
+  }
+
   async function startJob() {
     try {
       const j = buildJob();
@@ -1630,7 +1728,11 @@ export function App() {
         if (airLayers.length) note += `\n\n⚠ ${t('job.airNotEnabled', { layers: airLayers.join(', ') })}`;
       }
       if (runSelected) note += `\n\n${t('job.selectedOnly', { n: selItems.length })}`;
+      const times = Math.max(1, Math.round(repeat.count));
+      if (times > 1) note += `\n\n${t('rep.confirm', { n: times })}`;
       if (!(await confirmRun(t('job.confirmStart', { n: j.lines.length, time: fmtTime(j.seconds) }) + note))) return;
+      repeatRef.current = { left: times - 1, n: 1, total: times };
+      setRepeatInfo(times > 1 ? { n: 1, total: times, waitUntil: 0 } : null);
       const start = startPoint(jobOpt);
       await sendJob(j.lines, start, start);
     } catch (e) {
@@ -1729,12 +1831,37 @@ export function App() {
   }
 
   async function runFrame(hull = false) {
+    if (framingRef.current) return stopFrame();
     if (runSelected && !selItems.length) return alert(t('job.noSelection'));
     const lines = frameGcode(activeItems(jobItems, layers), { ...machine, framePower: machine.frameBeam ? machine.framePower : 0 }, jobOpt, hull);
     if (!lines.length) return alert(t('frame.empty'));
     if (!(await machineReady('frame', gcodeBounds(lines))).ok) return;
-    await g.send(lines);
+    if (!frameLoop) return void (await g.send(lines));
+    // Continuous frame: the same lap again and again (while the material is lined up), until stopped
+    framingRef.current = true;
+    setFraming(true);
+    g.push(t('frame.loopOn'));
+    try {
+      while (framingRef.current) {
+        await g.send(lines);
+        const st = await window.laser.waitIdle();
+        if (!st.startsWith('Idle')) break;
+      }
+    } catch {
+      /* disconnected or stopped */
+    }
+    framingRef.current = false;
+    setFraming(false);
   }
+  /** The lap that is going finishes, then the frame stops */
+  function stopFrame() {
+    if (!framingRef.current) return;
+    framingRef.current = false;
+    g.push(t('frame.loopOff'));
+  }
+  useEffect(() => {
+    if (!g.connected) framingRef.current = false;
+  }, [g.connected]);
 
   const canMove = g.connected && !running && !g.stopping;
   /** Send a macro's G-code (refused while a job runs, like every manual command) */
@@ -1744,6 +1871,17 @@ export function App() {
     g.send(lines);
   }
   const jog = (dx: number, dy: number) => g.send(`$J=G91 G21 X${(dx * jogStep).toFixed(3)} Y${(dy * jogStep).toFixed(3)} F${jogFeed}`);
+  /** Held jog button: move towards the bed edge; releasing the button cancels the jog (0x85) */
+  function jogHold(dx: number, dy: number) {
+    if (!canMove) return;
+    const p = g.status.wpos;
+    const dist = (d: number, at: number, max: number) => (d > 0 ? Math.max(0, max - at) : d < 0 ? -Math.max(0, at) : 0);
+    const mx = dist(dx, p.x, machine.bedW);
+    const my = dist(dy, p.y, machine.bedH);
+    if (Math.abs(mx) < 0.1 && Math.abs(my) < 0.1) return g.push(t('jog.atEdge'));
+    g.send(`$J=G91 G21 X${mx.toFixed(3)} Y${my.toFixed(3)} F${jogFeed}`);
+  }
+  const jogCancel = () => window.laser.realtime(0x85);
   /** Move the head to a work position on the bed (laser off) */
   function goTo(x: number, y: number) {
     if (!canMove) return;
@@ -1772,6 +1910,15 @@ export function App() {
       items: () => [
         { label: t('menu.new'), shortcut: 'Ctrl+N', action: newProject },
         { label: t('menu.open'), shortcut: 'Ctrl+O', action: openProject },
+        {
+          label: t('recent.title'),
+          disabled: !recent.length,
+          sub: [
+            ...recent.map((r, i) => ({ label: `${i + 1}. ${r.name}`, action: () => openRecent(r.path) })),
+            { sep: true },
+            { label: t('recent.clear'), action: () => window.laser.clearRecent().then(refreshRecent) },
+          ],
+        },
         { label: t('menu.save'), shortcut: 'Ctrl+S', action: () => saveProject(false), disabled: !items.length },
         { label: t('menu.saveAs'), shortcut: 'Ctrl+Shift+S', action: () => saveProject(true), disabled: !items.length },
         { sep: true },
@@ -2131,9 +2278,22 @@ export function App() {
         >
           {machine.frameBeam ? '🔆' : '🌑'}
         </button>
-        <button className="go" onClick={startJob} disabled={!g.connected || running || !items.length}>
+        {framing && (
+          <button className="warn" onClick={stopFrame} title={t('frame.stopTip')}>
+            ⏹ {t('frame.stop')}
+          </button>
+        )}
+        <button className="go" onClick={startJob} disabled={!g.connected || running || !items.length || framing}>
           ▶ {t('tb.start')}
         </button>
+        {repeatInfo && (
+          <span className="repeat-badge" title={t('rep.badgeTip')}>
+            ↻ {repeatInfo.n}/{repeatInfo.total}
+            <button className="tiny" style={{ float: 'none' }} onClick={cancelRepeat} title={t('rep.cancelTip')}>
+              ✕
+            </button>
+          </span>
+        )}
         {running && !paused && (
           <button onClick={() => window.laser.pause()} title="Pause">
             ⏸ {t('tb.pause')}
@@ -2285,6 +2445,12 @@ export function App() {
                         onPreview={openPreview}
                         openOptimize={() => setOptOpen(true)}
                         openGrbl={() => setGsOpen(true)}
+                        repeat={repeat}
+                        setRepeat={setRepeat}
+                        jobCount={jobCount}
+                        resetJobCount={() => confirm(t('rep.resetConfirm')) && setJobCount(0)}
+                        frameLoop={frameLoop}
+                        setFrameLoop={setFrameLoop}
                       />
                     </>
                   ),
@@ -2310,6 +2476,8 @@ export function App() {
                       setPositions={setPositions}
                       pickOnCanvas={pickGoto}
                       picking={tool === 'goto'}
+                      jogHold={jogHold}
+                      jogCancel={jogCancel}
                     />
                     <MacroPanel macros={macros} disabled={!canMove} run={runMacro} edit={() => setMacroOpen(true)} />
                     </>

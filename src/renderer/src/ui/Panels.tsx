@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Anchor, FinishPos, Item, Layer, MachineProfile, OriginMode, Pt } from '../core/types';
 import type { TraceOptions } from '../core/trace';
 import { shapePaths } from '../core/shapes';
@@ -116,9 +116,14 @@ export function JogPanel({
   setPositions,
   pickOnCanvas,
   picking,
+  jogHold,
+  jogCancel,
 }: {
   g: G;
   jog: (dx: number, dy: number) => void;
+  /** Held button: jog towards the bed edge until released */
+  jogHold: (dx: number, dy: number) => void;
+  jogCancel: () => void;
   disabled: boolean;
   sMax: number;
   firePower: number;
@@ -158,18 +163,53 @@ export function JogPanel({
   };
 
 
+  // Click = one step; hold (over 0.4 s) = keep moving until the button is released
+  const holdRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; moving: boolean }>({ timer: null, moving: false });
+  const release = () => {
+    const h = holdRef.current;
+    if (h.timer) clearTimeout(h.timer);
+    h.timer = null;
+    if (h.moving) jogCancel();
+    h.moving = false;
+  };
+  const hold = (dx: number, dy: number) => ({
+    disabled,
+    title: t('jog.holdTip'),
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (e.button !== 0) return;
+      release();
+      const h = holdRef.current;
+      h.timer = setTimeout(() => {
+        h.timer = null;
+        h.moving = true;
+        jogHold(dx, dy);
+      }, 400);
+    },
+    onPointerUp: () => {
+      const h = holdRef.current;
+      if (h.timer) {
+        // Released before the hold started: a normal step
+        release();
+        jog(dx, dy);
+      } else release();
+    },
+    onPointerLeave: release,
+    onPointerCancel: release,
+  });
+  useEffect(() => release, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <section className="panel">
       <h3>{t('jog.title')}</h3>
       <div className="jog">
         <span />
-        <button disabled={disabled} onClick={() => jog(0, 1)}>▲ Y+</button>
+        <button {...hold(0, 1)}>▲ Y+</button>
         <span />
-        <button disabled={disabled} onClick={() => jog(-1, 0)}>◀ X−</button>
+        <button {...hold(-1, 0)}>◀ X−</button>
         <button disabled={disabled} onClick={() => g.send('G90 G0 X0 Y0')} title={t('jog.home')}>⌂</button>
-        <button disabled={disabled} onClick={() => jog(1, 0)}>X+ ▶</button>
+        <button {...hold(1, 0)}>X+ ▶</button>
         <span />
-        <button disabled={disabled} onClick={() => jog(0, -1)}>▼ Y−</button>
+        <button {...hold(0, -1)}>▼ Y−</button>
         <span />
       </div>
       <div className="muted small">{t('jog.keysHint')}</div>
@@ -265,6 +305,14 @@ export function AirBadge({ air }: { air?: boolean }) {
 }
 
 // ---------- Job origin, framing, machine profile ----------
+export interface RepeatOptions {
+  count: number;
+  /** Seconds to wait between runs (when not asking) */
+  delay: number;
+  /** Ask before each next run (e.g. to put in a new piece) */
+  ask: boolean;
+}
+export const DEFAULT_REPEAT: RepeatOptions = { count: 1, delay: 0, ask: true };
 const ANCHORS: Anchor[] = ['tl', 't', 'tr', 'l', 'c', 'r', 'bl', 'b', 'br'];
 
 export function JobPanel(p: {
@@ -286,6 +334,14 @@ export function JobPanel(p: {
   onPreview: () => void;
   openOptimize: () => void;
   openGrbl: () => void;
+  /** Run the job several times (count), waiting `delay` s or asking between runs */
+  repeat: RepeatOptions;
+  setRepeat: (r: RepeatOptions) => void;
+  /** Jobs finished so far (kept between sessions) */
+  jobCount: number;
+  resetJobCount: () => void;
+  frameLoop: boolean;
+  setFrameLoop: (v: boolean) => void;
 }) {
   const m = p.machine;
   return (
@@ -328,6 +384,33 @@ export function JobPanel(p: {
           <option value="stay">{t('jobp.finishStay')}</option>
         </select>
       </div>
+      <div className="row repeat-row" title={t('rep.tip')}>
+        <label>{t('rep.count')}</label>
+        <NumField value={p.repeat.count} min={1} step={1} onCommit={(v) => p.setRepeat({ ...p.repeat, count: Math.max(1, Math.min(999, Math.round(v))) })} />
+        {p.repeat.count > 1 && (
+          <label className="chk">
+            <input type="checkbox" checked={p.repeat.ask} onChange={(e) => p.setRepeat({ ...p.repeat, ask: e.target.checked })} /> {t('rep.ask')}
+          </label>
+        )}
+      </div>
+      {p.repeat.count > 1 && !p.repeat.ask && (
+        <div className="row repeat-row">
+          <label>{t('rep.delay')}</label>
+          <NumField value={p.repeat.delay} min={0} step={5} onCommit={(v) => p.setRepeat({ ...p.repeat, delay: Math.max(0, Math.min(3600, v)) })} />
+          <span className="muted">s</span>
+        </div>
+      )}
+      <div className="row">
+        <span className="muted" title={t('rep.counterTip')}>
+          {t('rep.counter', { n: p.jobCount })}
+        </span>
+        <button className="tiny" style={{ float: 'none' }} onClick={p.resetJobCount} disabled={!p.jobCount}>
+          {t('rep.reset')}
+        </button>
+      </div>
+      <label className="chk row" title={t('frame.loopTip')}>
+        <input type="checkbox" checked={p.frameLoop} onChange={(e) => p.setFrameLoop(e.target.checked)} /> {t('frame.loop')}
+      </label>
       <label className="chk row" title={t('jobp.runSelectedTip')}>
         <input type="checkbox" checked={p.runSelected} onChange={(e) => p.setRunSelected(e.target.checked)} /> {t('jobp.runSelected')}
         {p.runSelected && <span className="muted">{p.selCount ? t('jobp.runSelectedN', { n: p.selCount }) : t('jobp.runSelectedNone')}</span>}

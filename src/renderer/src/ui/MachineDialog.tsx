@@ -39,6 +39,8 @@ export function MachineDialog({
           <NumField value={m.sMax} min={1} step={100} onCommit={(v) => set({ sMax: Math.max(1, Math.round(v)) })} />
           <label title={t('jobp.airAssistTip')}>{t('jobp.airAssist')}</label>
           <input type="checkbox" checked={!!m.airAssist} title={t('jobp.airAssistTip')} onChange={(e) => set({ airAssist: e.target.checked })} />
+          <label title={t('ms.homeOnConnectTip')}>{t('ms.homeOnConnect')}</label>
+          <input type="checkbox" checked={!!m.homeOnConnect} title={t('ms.homeOnConnectTip')} onChange={(e) => set({ homeOnConnect: e.target.checked })} />
         </div>
         <h4>{t('ms.frameFire')}</h4>
         <div className="grid2">

@@ -75,6 +75,10 @@ export interface Layer {
   fillAll?: boolean;
   /** More operations on the same objects, run after the layer itself (e.g. fill, then cut the outline) */
   subs?: SubLayer[];
+  /** Constant power (M3) instead of dynamic power (M4) while this layer runs */
+  constantPower?: boolean;
+  /** Fill / image: cross long blank stretches inside a scan line with G0 (faster for sparse designs) */
+  fastWhitespace?: boolean;
 }
 
 /** An extra operation of a layer on the same objects, with its own mode, speed and power. */
@@ -211,6 +215,8 @@ export interface MachineProfile {
   checklist?: string[];
   /** Rotary attachment on the Y axis (cups, bottles) */
   rotary?: RotarySettings;
+  /** Send $H (homing) right after connecting */
+  homeOnConnect?: boolean;
 }
 
 /** absolute: design coordinates = work coordinates; current: anchored at the head; user: anchored at a saved point */
@@ -280,5 +286,7 @@ export interface MaterialPreset {
   halftoneCell?: number;
   halftoneAngle?: number;
   fillAll?: boolean;
+  constantPower?: boolean;
+  fastWhitespace?: boolean;
   notes: string;
 }

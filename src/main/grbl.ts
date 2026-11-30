@@ -231,6 +231,22 @@ export class GrblConnection {
     this.pump();
   }
 
+  /**
+   * Wait until the manual commands sent so far have been taken and the machine has stopped
+   * moving (continuous framing sends the next lap only then). Resolves with the final state.
+   */
+  async waitIdle(maxMs = 600000): Promise<string> {
+    await this.waitManualDrained();
+    const end = Date.now() + maxMs;
+    for (;;) {
+      const st = await this.freshStatus();
+      const s = st.split(':')[0];
+      if (s !== 'Run' && s !== 'Jog') return st;
+      if (Date.now() > end) throw new Error('STATUS_TIMEOUT');
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+
   pause() {
     if (this.job.state !== 'running' && this.job.state !== 'completing') return;
     this.realtime('!');

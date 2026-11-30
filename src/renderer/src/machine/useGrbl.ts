@@ -46,6 +46,7 @@ declare global {
       realtime(b: number | string): Promise<void>;
       run(lines: string[]): Promise<void>;
       pause(): Promise<void>;
+      waitIdle(): Promise<string>;
       resume(): Promise<void>;
       abort(): Promise<void>;
       checkMachine(): Promise<{ state: string; settings: Record<string, string>; jobActive: boolean; homed: boolean }>;
@@ -60,6 +61,9 @@ declare global {
       openProject(): Promise<{ name: string; text: string } | null>;
       saveProject(text: string, saveAs: boolean, defaultName: string): Promise<{ name: string } | null>;
       forgetProject(): Promise<void>;
+      recentProjects(): Promise<{ name: string; path: string }[]>;
+      openRecent(file: string): Promise<{ name: string; text: string }>;
+      clearRecent(): Promise<void>;
       autosaveWrite(text: string): Promise<void>;
       autosaveRead(): Promise<{ text: string; time: number } | null>;
       autosaveClear(): Promise<void>;

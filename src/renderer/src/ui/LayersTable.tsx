@@ -118,6 +118,8 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
           <NumField value={l.overscan} min={0} step={0.5} onCommit={(v) => patch({ overscan: Math.max(0, v) })} />
           <label title={t('lp.bidirTip')}>{t('lp.bidir')}</label>
           <input type="checkbox" checked={l.bidirectional} title={t('lp.bidirTip')} onChange={(e) => patch({ bidirectional: e.target.checked })} />
+          <label title={t('lp.fastWsTip')}>{t('lp.fastWs')}</label>
+          <input type="checkbox" checked={!!l.fastWhitespace} title={t('lp.fastWsTip')} onChange={(e) => patch({ fastWhitespace: e.target.checked })} />
         </>
       )}
       {l.mode === 'fill' && (
@@ -193,6 +195,8 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
           )}
         </>
       )}
+      <label title={t('lp.m3Tip')}>{t('lp.m3')}</label>
+      <input type="checkbox" checked={!!l.constantPower} title={t('lp.m3Tip')} onChange={(e) => patch({ constantPower: e.target.checked })} />
       {!l.toolLayer && l.mode !== 'image' && <SubLayers l={l} patch={patch} />}
     </div>
   );

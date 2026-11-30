@@ -175,8 +175,10 @@ export function generateJob(
     out.push(`; ---- Layer ${layer.id} (${layer.mode}) speed ${layer.speed} mm/min, power ${layer.power}%, ${layer.passes} pass(es)`);
     // Air assist per layer (M8 on / M9 off) — only for machines that have it wired to coolant
     if (m.airAssist) out.push(layer.air ? 'M8' : 'M9');
-    // M4 = dynamic power: GRBL lowers power when the head slows down in corners → more even lines
-    out.push('M4 S0');
+    // M4 = dynamic power: GRBL lowers power when the head slows down in corners → more even lines.
+    // M3 = constant power (the layer option): full power even while the head brakes — some
+    // diode modules need it to cut evenly, and engraving at very low power can look more even.
+    out.push(layer.constantPower ? 'M3 S0' : 'M4 S0');
     for (let pass = 0; pass < Math.max(1, layer.passes); pass++) {
       if (layer.passes > 1) out.push(`; Pass ${pass + 1}/${layer.passes}`);
       if (layer.mode === 'line') {
@@ -308,16 +310,33 @@ export function generateJob(
       out.push(g1(ltr ? xL : xR, y, 0, firstF ? ` F${layer.speed}` : ''));
       firstF = false;
       const order = ltr ? range(a, b) : range(a, b).reverse();
-      let curS = -1;
-      let runEnd = 0;
+      // Runs of equal power along the line, in scan order
+      const runs: { s: number; end: number; start: number }[] = [];
       for (const c of order) {
         const s = S(layer, r.data[base + c]);
         const edge = ltr ? ox + (c + 1) * r.px : ox + c * r.px;
-        if (s !== curS && curS >= 0) out.push(g1(runEnd, y, curS));
-        curS = s;
-        runEnd = edge;
+        const begin = ltr ? ox + c * r.px : ox + (c + 1) * r.px;
+        const last = runs[runs.length - 1];
+        if (last && last.s === s) last.end = edge;
+        else runs.push({ s, start: begin, end: edge });
       }
-      out.push(g1(runEnd, y, curS));
+      // Fast whitespace: a long blank stretch inside the line is crossed with G0 (the head slows
+      // down past the last dot, rapids across, and speeds up again before the next one)
+      const ov = Math.max(0, layer.overscan);
+      const minGap = Math.max(2 * ov + 2, 5);
+      for (const run of runs) {
+        const len = Math.abs(run.end - run.start);
+        if (layer.fastWhitespace && run.s === 0 && len > minGap) {
+          const dir = ltr ? 1 : -1;
+          const a1 = run.start + dir * ov;
+          const b1 = run.end - dir * ov;
+          out.push(g1(a1, y, 0));
+          pos = W(a1, y);
+          g0(W(b1, y));
+          seconds -= (Math.abs(b1 - a1) / layer.speed) * 60;
+          out.push(g1(run.end, y, 0));
+        } else out.push(g1(run.end, y, run.s));
+      }
       const endX = ltr ? xR + ovR : xL - ovL;
       out.push(g1(endX, y, 0));
       cut.push([W(xL - sh, y), W(xR - sh, y)]);

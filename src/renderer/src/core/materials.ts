@@ -32,6 +32,8 @@ const SETTINGS = [
   'halftoneCell',
   'halftoneAngle',
   'fillAll',
+  'constantPower',
+  'fastWhitespace',
 ] as const;
 
 const ENGRAVE = { minPower: 0, lineInterval: 0.1, dither: 'floyd' as const, threshold: 128, overscan: 2.5, bidirectional: true };
@@ -132,6 +134,8 @@ export function normalizePresets(data: unknown): MaterialPreset[] {
       halftoneCell: opt(x.halftoneCell, 0.2, 10),
       halftoneAngle: opt(x.halftoneAngle, 0, 180),
       fillAll: x.fillAll === true || undefined,
+      constantPower: x.constantPower === true || undefined,
+      fastWhitespace: x.fastWhitespace === true || undefined,
       notes: str(x.notes),
     }))
     .filter((p) => p.material || p.operation);
