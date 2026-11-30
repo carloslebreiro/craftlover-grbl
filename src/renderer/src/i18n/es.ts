@@ -1105,4 +1105,8 @@ export const es: Record<Key, string> = {
   'up.unsaved': 'El proyecto tiene cambios sin guardar. Al abrir la app se ofrecerá la copia automática. ¿Reiniciar ahora?',
   'up.badge': 'Nueva {v}',
   'up.badgeReady': 'Reiniciar para actualizar',
+  'help.guide': 'Guía de uso (web)',
+  'help.kofi': 'Apoya CraftLover GRBL en Ko-fi ☕',
+  'help.kofiShort': 'Apoyar',
+  'help.kofiTip': 'CraftLover GRBL es gratis. Si te ahorra tiempo, invítanos a un café en Ko-fi (se abre en el navegador).',
 };

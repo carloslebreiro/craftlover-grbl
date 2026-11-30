@@ -1103,6 +1103,10 @@ export const en = {
   'up.unsaved': 'The project has unsaved changes. The auto-save copy will be offered when the app opens again. Restart now?',
   'up.badge': 'Update {v}',
   'up.badgeReady': 'Restart to update',
+  'help.guide': 'User guide (website)',
+  'help.kofi': 'Support CraftLover GRBL on Ko-fi ☕',
+  'help.kofiShort': 'Support',
+  'help.kofiTip': 'CraftLover GRBL is free. If it saves you time, buy us a coffee on Ko-fi (opens in your browser).',
 };
 
 export type Key = keyof typeof en;

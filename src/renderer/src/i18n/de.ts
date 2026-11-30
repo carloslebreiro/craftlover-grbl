@@ -1105,4 +1105,8 @@ export const de: Record<Key, string> = {
   'up.unsaved': 'Das Projekt hat ungespeicherte Änderungen. Beim nächsten Start wird die automatische Sicherung angeboten. Jetzt neu starten?',
   'up.badge': 'Update {v}',
   'up.badgeReady': 'Neu starten für Update',
+  'help.guide': 'Anleitung (Website)',
+  'help.kofi': 'CraftLover GRBL auf Ko-fi unterstützen ☕',
+  'help.kofiShort': 'Unterstützen',
+  'help.kofiTip': 'CraftLover GRBL ist kostenlos. Wenn es dir Zeit spart, spendiere uns einen Kaffee auf Ko-fi (öffnet im Browser).',
 };

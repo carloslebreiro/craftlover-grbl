@@ -73,6 +73,10 @@ const DEFAULT_MACHINE: MachineProfile = {
 };
 
 /** Saved machine profile, upgraded to the current fields. */
+/** The project website and the donation page (both allowed by the main process) */
+const SITE = 'https://clgrbl.craftlover.shop';
+const KOFI = 'https://ko-fi.com/caftloverlab';
+
 /** Files that can be dropped on the window */
 const IMPORT_EXT = ['svg', 'dxf', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'pdf', 'eps', 'ai'];
 const GCODE_EXT = ['gcode', 'nc', 'gc', 'ngc', 'tap'];
@@ -1152,6 +1156,9 @@ export function App() {
       alert(errorText(e).includes('JOB_RUNNING') ? t('up.busy') : errorText(e));
     }
   }
+  /** The user guide on the website, in the current language */
+  const openGuide = () => window.laser.openUrl(`${SITE}/${lang === 'vi' ? 'vi/' : ''}guide/`);
+  const openKofi = () => window.laser.openUrl(KOFI);
   /** Toolbar badge: a new version (not skipped), being downloaded, or ready to install */
   const updBadge = !!upd && (upd.status === 'downloading' || upd.status === 'ready' || (upd.status === 'available' && upd.version !== updSkip));
   /** Every menu command that has a stable text key, for custom shortcuts */
@@ -2300,8 +2307,11 @@ export function App() {
       items: () => [
         { label: t('keys.title'), shortcut: 'F1', action: () => setKeysOpen(true) },
         { label: t('keys.custom'), action: () => setLaserDlg('keys') },
+        { label: t('help.guide'), action: openGuide },
         { label: t('upd.check'), action: checkUpdate },
-        { label: t('menu.about'), action: () => alert(`${t('app.name')}\n${t('menu.aboutText')}`) },
+        { sep: true },
+        { label: t('help.kofi'), action: openKofi },
+        { label: t('menu.about'), action: () => alert(`${t('app.name')} ${upd?.current ?? ''}\n${t('menu.aboutText')}\n${SITE}`) },
       ],
     },
   ];
@@ -2440,6 +2450,9 @@ export function App() {
                 {upd!.status === 'ready' ? `↻ ${t('up.badgeReady')}` : upd!.status === 'downloading' ? `⤓ ${Math.round(upd!.percent ?? 0)}%` : `⬆ ${t('up.badge', { v: upd!.version ?? '' })}`}
               </button>
             )}
+            <button className="kofi-btn" onClick={openKofi} title={t('help.kofiTip')}>
+              ☕ {t('help.kofiShort')}
+            </button>
             <span className="brand">⚡ {t('app.name')}</span>
             <select className="lang" value={lang} title={t('lang.label')} onChange={(e) => setLang(e.target.value as Lang)}>
               {LANGS.map((l) => (

@@ -1087,4 +1087,8 @@ export const vi: Record<Key, string> = {
   'up.unsaved': 'Dự án có thay đổi chưa lưu. Bản tự lưu sẽ được khôi phục khi app mở lại. Khởi động lại ngay?',
   'up.badge': 'Bản mới {v}',
   'up.badgeReady': 'Khởi động lại để cập nhật',
+  'help.guide': 'Hướng dẫn sử dụng (website)',
+  'help.kofi': 'Ủng hộ CraftLover GRBL trên Ko-fi ☕',
+  'help.kofiShort': 'Ủng hộ',
+  'help.kofiTip': 'CraftLover GRBL miễn phí. Nếu app giúp bạn tiết kiệm thời gian, hãy mời chúng tôi một ly cà phê trên Ko-fi (mở trong trình duyệt).',
 };
