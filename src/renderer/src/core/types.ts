@@ -182,6 +182,8 @@ export interface LayerOverride {
 }
 
 export interface MachineProfile {
+  /** Unique id in the saved machine list */
+  id?: string;
   /** Machine name, e.g. "Sculpfun S30" — used to filter the material library */
   name: string;
   /** Laser head / module, e.g. "10W diode" */

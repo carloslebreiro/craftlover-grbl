@@ -43,6 +43,8 @@ import { AirBadge, ConnectionPanel, ConsolePanel, DEFAULT_REPEAT, ItemPanel, Job
 import { importDxf } from '../io/dxf';
 import { CutSettingsDialog, LayersTable } from './LayersTable';
 import { MachineDialog, ShortcutsDialog } from './MachineDialog';
+import { SetupWizard } from './SetupWizard';
+import { newMachineId, normalizeMachines } from '../core/machines';
 import { ChecklistDialog, GrblSettingsDialog, MacroDialog, MacroPanel, normalizeMacros, OptimizeDialog, OverrideBar, type Macro } from './RunDialogs';
 import { normalizeOptimize, userLines, type OptimizeOptions } from '../core/optimize';
 import { checkGcodeFile, OVR } from '../core/grblSettings';
@@ -83,7 +85,16 @@ function initialMachine(): MachineProfile {
   // After STOP the machine never moves on its own any more (the old option is dropped)
   delete (m as { returnAfterStop?: boolean }).returnAfterStop;
   m = { ...m, fireMaxS: clampFireMax(m.fireMaxS ?? 60) };
+  if (!m.id) m = { ...m, id: newMachineId() };
   return m;
+}
+/** A fresh install: no machine was ever saved and the setup wizard was never finished or skipped */
+function isFirstRun() {
+  try {
+    return localStorage.getItem('machine') === null && localStorage.getItem('setupDone') === null;
+  } catch {
+    return false;
+  }
 }
 
 /** "1:05" / "1:02:03" */
@@ -220,6 +231,16 @@ export function App() {
   const lang = useLang();
   const g = useGrbl();
   const [machine, setMachine] = useState<MachineProfile>(initialMachine);
+  // Every machine the user has set up; the current one is kept in sync with `machine`
+  const [machines, setMachines] = useState<MachineProfile[]>(() => {
+    try {
+      return normalizeMachines(JSON.parse(localStorage.getItem('machines') ?? '[]'), machine);
+    } catch {
+      return [machine];
+    }
+  });
+  /** Setup wizard: 'first' on a fresh install, 'add' for another machine */
+  const [setup, setSetup] = useState<'first' | 'add' | null>(() => (isFirstRun() ? 'first' : null));
   // Objects and layers share one undo/redo history (Ctrl+Z / Ctrl+Y)
   const hist = useHistory<Doc>({ items: [], layers: initialLayers() });
   const { items, layers } = hist.state;
@@ -302,6 +323,46 @@ export function App() {
   const [busy, setBusy] = useState('');
 
   useEffect(() => localStorage.setItem('machine', JSON.stringify(machine)), [machine]);
+  useEffect(() => {
+    setMachines((list) => (list.some((m) => m.id === machine.id) ? list.map((m) => (m.id === machine.id ? machine : m)) : [...list, machine]));
+  }, [machine]);
+  useEffect(() => localStorage.setItem('machines', JSON.stringify(machines)), [machines]);
+  function switchMachine(id: string) {
+    const m = machines.find((x) => x.id === id);
+    if (!m || m.id === machine.id) return;
+    if (running) return alert(t('job.busy'));
+    setMachine(m);
+    g.push(t('mach.switched', { name: m.name }));
+  }
+  function deleteMachine(id: string) {
+    if (machines.length < 2) return;
+    const m = machines.find((x) => x.id === id);
+    if (!m || !confirm(t('mach.deleteConfirm', { name: m.name }))) return;
+    if (id === machine.id) {
+      if (running) return alert(t('job.busy'));
+      setMachine(machines.find((x) => x.id !== id)!);
+    }
+    setMachines((list) => list.filter((x) => x.id !== id));
+  }
+  /** The wizard finished: a fresh install replaces the built-in default, otherwise a machine is added */
+  function setupDone(p: MachineProfile | null) {
+    const mode = setup;
+    setSetup(null);
+    try {
+      localStorage.setItem('setupDone', '1');
+    } catch {
+      /* the wizard shows again next time */
+    }
+    if (!p) return;
+    if (mode === 'first') {
+      const m = { ...p, id: machine.id };
+      setMachine(m);
+      setMachines([m]);
+    } else {
+      setMachine({ ...p, id: newMachineId() });
+    }
+    g.push(t('mach.switched', { name: p.name }));
+  }
   useEffect(() => {
     localStorage.setItem('layers', JSON.stringify(layers));
     localStorage.setItem('layerOrder', '2');
@@ -1633,6 +1694,8 @@ export function App() {
         if (r[1]) window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, cancelable: true }));
       }
       if (cmd === 'machineDlg') setMachineOpen(true);
+      if (cmd === 'setup') setSetup(r[0] ?? null);
+      if (cmd === 'machines') setMachines((l) => [...l, ...(r[0] as MachineProfile[]).map((m) => ({ ...m, id: newMachineId() }))]);
       if (cmd === 'wire') setWireframe(!!r[0]);
       if (cmd === 'keys') setShortcuts(r[0]);
       if (cmd === 'scrollEl') document.querySelector(r[0])?.scrollTo(0, 1e6);
@@ -1714,6 +1777,8 @@ export function App() {
       .join('\n');
   };
   (window as any).__laserImport = (files: { name: string; b64: string }[], preview = true) => {
+    // Snapshot runs start from an empty profile: never cover them with the first-run wizard
+    setSetup(null);
     setShowPreview(preview);
     return importFiles(files.map((f) => ({ name: f.name, data: Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0)) })));
   };
@@ -2190,6 +2255,14 @@ export function App() {
         { label: t('opt.menu'), action: () => setOptOpen(true) },
         { label: t('gs.menu'), action: () => setGsOpen(true) },
         { label: t('ms.open'), action: () => setMachineOpen(true) },
+        {
+          label: t('mach.menu', { name: machine.name }),
+          sub: [
+            ...machines.map((m) => ({ label: `${m.id === machine.id ? '● ' : ''}${m.name} · ${m.laser}`, action: () => switchMachine(m.id!), disabled: running })),
+            { sep: true } as MenuItem,
+            { label: t('mach.add'), action: () => setSetup('add'), disabled: running },
+          ],
+        },
         { sep: true },
         { label: t('cf.title'), action: () => setLaserDlg('center') },
         { label: t('pc.title'), action: () => setLaserDlg('printcut') },
@@ -2637,7 +2710,22 @@ export function App() {
           onCancel={() => (askRun.resolve(false), setAskRun(null))}
         />
       )}
-      {machineOpen && <MachineDialog machine={machine} setMachine={setMachine} onClose={() => setMachineOpen(false)} send={(l) => g.send(l)} canMove={canMove} />}
+      {machineOpen && (
+        <MachineDialog
+          machine={machine}
+          setMachine={setMachine}
+          onClose={() => setMachineOpen(false)}
+          send={(l) => g.send(l)}
+          canMove={canMove}
+          machines={machines}
+          onSwitch={switchMachine}
+          onDelete={deleteMachine}
+          onAdd={() => (setMachineOpen(false), setSetup('add'))}
+          connected={g.connected}
+          locked={running || g.stopping}
+        />
+      )}
+      {setup && <SetupWizard mode={setup} g={g} locked={running || g.stopping} onDone={setupDone} />}
       {laserDlg === 'center' && (
         <CenterFinderDialog
           laserPos={g.connected ? g.status.wpos : null}

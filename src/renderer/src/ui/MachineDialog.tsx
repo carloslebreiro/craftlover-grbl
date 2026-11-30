@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import type { MachineProfile } from '../core/types';
-import { t } from '../i18n';
+import { grblFacts } from '../core/machines';
+import { errorText, t } from '../i18n';
 import { NumField } from './DesignBars';
 import { clampFireMax, FIRE_MAX_RANGE, ScanOffsetTable } from './Panels';
 import { RotarySection } from './LaserTools';
@@ -11,6 +13,12 @@ export function MachineDialog({
   onClose,
   send,
   canMove = false,
+  machines = [],
+  onSwitch,
+  onDelete,
+  onAdd,
+  connected = false,
+  locked = false,
 }: {
   machine: MachineProfile;
   setMachine: (m: MachineProfile) => void;
@@ -18,12 +26,69 @@ export function MachineDialog({
   /** Send G-code (rotary test); only while the machine can move */
   send?: (lines: string[]) => void;
   canMove?: boolean;
+  /** Every saved machine, and switching / removing / adding one */
+  machines?: MachineProfile[];
+  onSwitch?: (id: string) => void;
+  onDelete?: (id: string) => void;
+  onAdd?: () => void;
+  connected?: boolean;
+  /** A job runs: no switching */
+  locked?: boolean;
 }) {
   const set = (p: Partial<MachineProfile>) => setMachine({ ...m, ...p });
+  const [readMsg, setReadMsg] = useState<{ text: string; laserOff: boolean } | null>(null);
+  /** Take the work area, S max and G0 speed from the controller's own settings */
+  async function readFromMachine() {
+    try {
+      const f = grblFacts(await window.laser.readSettings());
+      if (f.empty) return setReadMsg({ text: t('mach.readNothing'), laserOff: false });
+      setMachine({ ...m, ...f.patch });
+      const p = f.patch;
+      setReadMsg({
+        text: t('mach.readDone', { w: p.bedW ?? m.bedW, h: p.bedH ?? m.bedH, s: p.sMax ?? m.sMax, v: p.travelSpeed ?? m.travelSpeed }),
+        laserOff: f.laserModeOff,
+      });
+    } catch (e) {
+      setReadMsg({ text: t('mach.readFailed', { msg: errorText(e) }), laserOff: false });
+    }
+  }
   return (
     <div className="modal-bg" onMouseDown={onClose}>
       <div className="modal machine-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <h3>⚙ {t('ms.title')}</h3>
+        {onSwitch && (
+          <div className="row wrap machine-pick">
+            <select value={m.id} disabled={locked} onChange={(e) => onSwitch(e.target.value)} title={t('mach.pickTip')}>
+              {machines.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name} · {x.laser}
+                </option>
+              ))}
+            </select>
+            <button onClick={onAdd} disabled={locked}>
+              ＋ {t('mach.add')}
+            </button>
+            <button onClick={() => onDelete?.(m.id!)} disabled={locked || machines.length < 2} title={t('mach.deleteTip')}>
+              🗑
+            </button>
+            <button onClick={readFromMachine} disabled={!connected || locked} title={t('mach.readTip')}>
+              ⇩ {t('mach.read')}
+            </button>
+          </div>
+        )}
+        {readMsg && (
+          <div className="muted small machine-read">
+            {readMsg.text}
+            {readMsg.laserOff && (
+              <div className="warn-text">
+                ⚠ {t('mach.laserModeOff')}{' '}
+                <button onClick={() => (send?.(['$32=1']), setReadMsg({ ...readMsg, laserOff: false }))} disabled={!connected || locked}>
+                  {t('mach.laserModeFix')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         <h4>{t('ms.machine')}</h4>
         <div className="grid2">
           <label>{t('jobp.machine')}</label>

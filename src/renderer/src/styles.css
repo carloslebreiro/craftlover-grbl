@@ -286,3 +286,19 @@ kbd { background: #16181c; border: 1px solid var(--line); border-bottom-width: 2
 .img-preview-box.dots { overflow: auto; justify-content: flex-start; align-items: flex-start; }
 .img-preview-box.dots img { max-width: none; max-height: none; image-rendering: pixelated; }
 .img-preview .chk { display: flex; align-items: center; gap: 4px; }
+
+/* Machine profiles and the setup wizard */
+.machine-pick { gap: 6px; margin-bottom: 6px; }
+.machine-pick select { flex: 1; min-width: 160px; }
+.machine-read { margin: 4px 0 8px; }
+.modal.setup-wizard { width: 520px; max-width: 94vw; max-height: 90vh; overflow-y: auto; }
+.setup-steps { display: flex; gap: 12px; font-size: 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.setup-steps span { opacity: .55; }
+.setup-steps .on { color: var(--accent); font-weight: 600; opacity: 1; }
+.setup-steps .past { opacity: .85; }
+.setup-body { min-height: 220px; }
+.setup-body .panel { margin: 8px 0; }
+.setup-detect { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.setup-facts td { padding: 2px 10px 2px 0; }
+.setup-tips { padding-left: 18px; line-height: 1.6; }
+.setup-buttons { margin-top: 10px; gap: 6px; }
