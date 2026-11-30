@@ -42,7 +42,15 @@ const api = {
   listFonts: () => ipcRenderer.invoke('font:list'),
   readFont: (file: string) => ipcRenderer.invoke('font:read', file),
   setLang: (lang: string) => ipcRenderer.invoke('app:setLang', lang),
-  checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
+  updateState: () => ipcRenderer.invoke('upd:state'),
+  checkUpdate: () => ipcRenderer.invoke('upd:check'),
+  downloadUpdate: () => ipcRenderer.invoke('upd:download'),
+  installUpdate: () => ipcRenderer.invoke('upd:install'),
+  onUpdate: (cb: (s: unknown) => void) => {
+    const h = (_e: IpcRendererEvent, s: unknown) => cb(s);
+    ipcRenderer.on('upd:state', h);
+    return () => ipcRenderer.removeListener('upd:state', h);
+  },
   openUrl: (url: string) => ipcRenderer.invoke('app:openUrl', url),
   loadLibrary: () => ipcRenderer.invoke('library:load'),
   saveLibrary: (presets: unknown) => ipcRenderer.invoke('library:save', presets),

@@ -11,7 +11,7 @@ import { importPdf, importRaster } from '../io/image';
 import { layoutLine, placeOnPath, textToPaths, type TextAlign, type TextOnPathOptions } from '../io/text';
 import { parseProject, serializeProject } from '../io/project';
 import { traceBitmap, type TraceOptions } from '../core/trace';
-import { useGrbl, type GrblStatus } from '../machine/useGrbl';
+import { useGrbl, type GrblStatus, type UpdateState } from '../machine/useGrbl';
 import { allTranslations, errorText, getLang, keyForLabel, LANGS, setLang, t, useLang, type Key, type Lang } from '../i18n';
 import { Workspace, type NewItem, type Tool } from './Workspace';
 import { TextDialog } from './TextDialog';
@@ -44,6 +44,7 @@ import { importDxf } from '../io/dxf';
 import { CutSettingsDialog, LayersTable } from './LayersTable';
 import { MachineDialog, ShortcutsDialog } from './MachineDialog';
 import { SetupWizard } from './SetupWizard';
+import { UpdateDialog } from './UpdateDialog';
 import { newMachineId, normalizeMachines } from '../core/machines';
 import { ChecklistDialog, GrblSettingsDialog, MacroDialog, MacroPanel, normalizeMacros, OptimizeDialog, OverrideBar, type Macro } from './RunDialogs';
 import { normalizeOptimize, userLines, type OptimizeOptions } from '../core/optimize';
@@ -1120,17 +1121,39 @@ export function App() {
     setLaserDlg(null);
     g.push(t('pc.applied', { a: fit.angle.toFixed(2), dx: fit.dx.toFixed(2), dy: fit.dy.toFixed(2) }));
   }
-  async function checkUpdate() {
+  // ---------- Updates: checked on start (if allowed) and from Help; downloaded and installed on request ----------
+  const [upd, setUpd] = useState<UpdateState | null>(null);
+  const [updOpen, setUpdOpen] = useState(false);
+  const [updAuto, setUpdAuto] = useStored('updAuto', true);
+  const [updSkip, setUpdSkip] = useStored('updSkip', '');
+  const snapshotRun = useRef(false);
+  useEffect(() => {
+    if (!window.laser?.onUpdate) return;
+    window.laser.updateState().then(setUpd, () => {});
+    const off = window.laser.onUpdate(setUpd);
+    const id = setTimeout(() => {
+      if (updAuto && !snapshotRun.current) window.laser.checkUpdate().catch(() => {});
+    }, 8000);
+    return () => {
+      off();
+      clearTimeout(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  function checkUpdate() {
+    setUpdOpen(true);
+    window.laser.checkUpdate().catch(() => {});
+  }
+  async function installUpdate() {
+    if (dirty && !confirm(t('up.unsaved'))) return;
     try {
-      const r = await window.laser.checkUpdate();
-      if (!r.latest) return alert(t('upd.none', { v: r.current }));
-      const newer = r.latest.split('.').map(Number).reduce((c, n, i) => c || Math.sign(n - (Number(r.current.split('.')[i]) || 0)), 0) > 0;
-      if (!newer) return alert(t('upd.latest', { v: r.current }));
-      if (confirm(t('upd.available', { v: r.latest, cur: r.current }))) window.laser.openUrl(r.url);
+      await window.laser.installUpdate();
     } catch (e) {
-      alert(t('upd.failed', { msg: errorText(e) }));
+      alert(errorText(e).includes('JOB_RUNNING') ? t('up.busy') : errorText(e));
     }
   }
+  /** Toolbar badge: a new version (not skipped), being downloaded, or ready to install */
+  const updBadge = !!upd && (upd.status === 'downloading' || upd.status === 'ready' || (upd.status === 'available' && upd.version !== updSkip));
   /** Every menu command that has a stable text key, for custom shortcuts */
   const menuCommands = () => {
     const out = new Map<string, { key: string; label: string; item: MenuItem }>();
@@ -1695,6 +1718,9 @@ export function App() {
       }
       if (cmd === 'machineDlg') setMachineOpen(true);
       if (cmd === 'setup') setSetup(r[0] ?? null);
+      if (cmd === 'upd') (setUpd(r[0]), setUpdOpen(!!r[1]));
+      if (cmd === 'updCheck') checkUpdate();
+      if (cmd === 'updDownload') await window.laser.downloadUpdate();
       if (cmd === 'machines') setMachines((l) => [...l, ...(r[0] as MachineProfile[]).map((m) => ({ ...m, id: newMachineId() }))]);
       if (cmd === 'wire') setWireframe(!!r[0]);
       if (cmd === 'keys') setShortcuts(r[0]);
@@ -1779,6 +1805,7 @@ export function App() {
   (window as any).__laserImport = (files: { name: string; b64: string }[], preview = true) => {
     // Snapshot runs start from an empty profile: never cover them with the first-run wizard
     setSetup(null);
+    snapshotRun.current = true;
     setShowPreview(preview);
     return importFiles(files.map((f) => ({ name: f.name, data: Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0)) })));
   };
@@ -2408,6 +2435,11 @@ export function App() {
         menus={menus}
         right={
           <>
+            {updBadge && (
+              <button className={`upd-badge ${upd!.status}`} onClick={() => setUpdOpen(true)} title={t('up.title')}>
+                {upd!.status === 'ready' ? `↻ ${t('up.badgeReady')}` : upd!.status === 'downloading' ? `⤓ ${Math.round(upd!.percent ?? 0)}%` : `⬆ ${t('up.badge', { v: upd!.version ?? '' })}`}
+              </button>
+            )}
             <span className="brand">⚡ {t('app.name')}</span>
             <select className="lang" value={lang} title={t('lang.label')} onChange={(e) => setLang(e.target.value as Lang)}>
               {LANGS.map((l) => (
@@ -2723,6 +2755,19 @@ export function App() {
           onAdd={() => (setMachineOpen(false), setSetup('add'))}
           connected={g.connected}
           locked={running || g.stopping}
+        />
+      )}
+      {updOpen && upd && (
+        <UpdateDialog
+          s={upd}
+          busy={running || g.stopping}
+          auto={updAuto}
+          setAuto={setUpdAuto}
+          onCheck={checkUpdate}
+          onDownload={() => window.laser.downloadUpdate()}
+          onInstall={installUpdate}
+          onSkip={() => (setUpdSkip(upd.version ?? ''), setUpdOpen(false))}
+          onClose={() => setUpdOpen(false)}
         />
       )}
       {setup && <SetupWizard mode={setup} g={g} locked={running || g.stopping} onDone={setupDone} />}

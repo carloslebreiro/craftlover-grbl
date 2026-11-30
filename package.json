@@ -18,9 +18,11 @@
     "dev": "npm run build:main && concurrently -k \"vite\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dist": "npm run build && electron-builder --win --publish never"
+    "dist": "npm run build && electron-builder --win --publish never",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "qrcode-generator": "^2.0.4",
     "serialport": "^13.0.0"
   },
@@ -80,7 +82,20 @@
       "createDesktopShortcut": true,
       "shortcutName": "CraftLover GRBL"
     },
-    "publish": null,
-    "npmRebuild": false
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "craft-lover-lab",
+        "repo": "craftlover-grbl"
+      }
+    ],
+    "npmRebuild": false,
+    "electronLanguages": [
+      "en-US",
+      "vi",
+      "es",
+      "de"
+    ],
+    "compression": "maximum"
   }
 }

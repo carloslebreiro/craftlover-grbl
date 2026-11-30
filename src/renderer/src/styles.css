@@ -302,3 +302,13 @@ kbd { background: #16181c; border: 1px solid var(--line); border-bottom-width: 2
 .setup-facts td { padding: 2px 10px 2px 0; }
 .setup-tips { padding-left: 18px; line-height: 1.6; }
 .setup-buttons { margin-top: 10px; gap: 6px; }
+
+/* Updates */
+.modal.update-dialog { width: 480px; max-width: 94vw; }
+.update-notes { max-height: 240px; overflow-y: auto; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; margin-bottom: 8px; }
+.update-progress { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.update-progress .bar { height: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.update-progress .bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.update-auto { margin: 10px 0 6px; }
+.upd-badge { background: rgba(47, 124, 246, .15); border-color: var(--accent); color: var(--text); padding: 2px 10px; margin-right: 8px; font-size: 12px; }
+.upd-badge.ready { background: var(--go); border-color: var(--go); color: #fff; }

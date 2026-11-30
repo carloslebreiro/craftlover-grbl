@@ -36,6 +36,19 @@ export interface GrblStatus {
   ov?: { feed: number; rapid: number; power: number };
 }
 
+export interface UpdateState {
+  status: 'idle' | 'checking' | 'available' | 'latest' | 'downloading' | 'ready' | 'error';
+  current: string;
+  version?: string;
+  notes?: string;
+  date?: string;
+  percent?: number;
+  bytesPerSecond?: number;
+  error?: string;
+  canInstall: boolean;
+  url: string;
+}
+
 declare global {
   interface Window {
     laser: {
@@ -73,7 +86,11 @@ declare global {
       listFonts(): Promise<{ name: string; file: string }[]>;
       readFont(file: string): Promise<Uint8Array>;
       setLang(lang: string): Promise<void>;
-      checkUpdate(): Promise<{ current: string; latest: string | null; url: string }>;
+      updateState(): Promise<UpdateState>;
+      checkUpdate(): Promise<UpdateState>;
+      downloadUpdate(): Promise<UpdateState>;
+      installUpdate(): Promise<boolean>;
+      onUpdate(cb: (s: UpdateState) => void): () => void;
       openUrl(url: string): Promise<void>;
       loadLibrary(): Promise<unknown>;
       saveLibrary(presets: unknown): Promise<void>;
