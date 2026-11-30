@@ -4,7 +4,7 @@ CraftLover GRBL chạy trên **Windows 10 và 11** (64-bit). App miễn phí, kh
 
 ## 1. Tải về
 
-Tải file `CraftLover-GRBL-Setup-x.y.z.exe` mới nhất ở [trang phát hành](https://github.com/craft-lover-lab/craftlover-grbl/releases/latest).
+[Tải CraftLover-GRBL-Setup.exe](https://github.com/craft-lover-lab/craftlover-grbl/releases/latest/download/CraftLover-GRBL-Setup.exe) (luôn là bản mới nhất). Các bản cũ và ghi chú thay đổi ở [trang phát hành](https://github.com/craft-lover-lab/craftlover-grbl/releases).
 
 ::: info Windows có thể cảnh báo
 Bộ cài chưa có chữ ký số, nên Windows SmartScreen có thể hiện "Windows protected your PC". Bấm **More info → Run anyway**. Mã nguồn công khai trên GitHub, bạn có thể tự build bộ cài.

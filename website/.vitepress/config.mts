@@ -29,7 +29,7 @@ export default defineConfig({
         nav: [
           { text: 'Guide', link: '/guide/' },
           { text: 'Machines', link: '/guide/machines' },
-          { text: 'Download', link: `${REPO}/releases/latest` },
+          { text: 'Download', link: `${REPO}/releases/latest/download/CraftLover-GRBL-Setup.exe` },
           { text: 'Support ☕', link: KOFI },
         ],
         sidebar: {
@@ -55,7 +55,7 @@ export default defineConfig({
         nav: [
           { text: 'Hướng dẫn', link: '/vi/guide/' },
           { text: 'Máy hỗ trợ', link: '/vi/guide/machines' },
-          { text: 'Tải về', link: `${REPO}/releases/latest` },
+          { text: 'Tải về', link: `${REPO}/releases/latest/download/CraftLover-GRBL-Setup.exe` },
           { text: 'Ủng hộ ☕', link: KOFI },
         ],
         sidebar: {

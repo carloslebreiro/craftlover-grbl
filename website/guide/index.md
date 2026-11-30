@@ -4,7 +4,7 @@ CraftLover GRBL runs on **Windows 10 and 11** (64-bit). It is free, needs no acc
 
 ## 1. Download
 
-Get the latest `CraftLover-GRBL-Setup-x.y.z.exe` from the [releases page](https://github.com/craft-lover-lab/craftlover-grbl/releases/latest).
+[Download CraftLover-GRBL-Setup.exe](https://github.com/craft-lover-lab/craftlover-grbl/releases/latest/download/CraftLover-GRBL-Setup.exe) (always the latest version). Older versions and release notes are on the [releases page](https://github.com/craft-lover-lab/craftlover-grbl/releases).
 
 ::: info Windows may warn you
 The installer is not code-signed yet, so Windows SmartScreen can show "Windows protected your PC". Click **More info → Run anyway**. The source code is public on GitHub, and you can build the installer yourself.

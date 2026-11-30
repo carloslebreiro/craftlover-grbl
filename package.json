@@ -71,7 +71,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "artifactName": "CraftLover-GRBL-Setup-${version}.${ext}"
+      "artifactName": "CraftLover-GRBL-Setup.${ext}"
     },
     "nsis": {
       "oneClick": false,

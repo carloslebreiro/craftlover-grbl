@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { useData, withBase } from 'vitepress';
 
 const REPO = 'https://github.com/craft-lover-lab/craftlover-grbl';
-const DOWNLOAD = `${REPO}/releases/latest`;
+const DOWNLOAD = `${REPO}/releases/latest/download/CraftLover-GRBL-Setup.exe`;
 const KOFI = 'https://ko-fi.com/caftloverlab';
 
 const { lang } = useData();
