@@ -13,19 +13,18 @@ npm run build    # output in website/.vitepress/dist
 - Guide pages: `guide/*.md` (English) and `vi/guide/*.md` (Vietnamese).
 - Screenshots: `public/img/`.
 
-## Deploy on Cloudflare Pages (one time)
+## Deploy on Cloudflare (Workers, one time)
 
-1. Cloudflare dashboard → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**.
-2. Pick the GitHub repository `craft-lover-lab/craftlover-grbl`.
-3. Build settings:
-   - Production branch: `master`
-   - Framework preset: `VitePress`
-   - Build command: `npm run build`
-   - Build output directory: `.vitepress/dist`
-   - Root directory (advanced): `website`
-   - Environment variable: `NODE_VERSION` = `22`
-4. **Save and Deploy**. The site appears at `<project>.pages.dev`.
-5. In the Pages project → **Custom domains** → **Set up a custom domain** → `clgrbl.craftlover.shop`.
-   The domain is on Cloudflare, so the DNS record and HTTPS certificate are created automatically.
+The project `craftlover-grbl` in **Workers & Pages** builds from this repository. `wrangler.jsonc` tells Cloudflare to serve `.vitepress/dist` as static files.
 
-After that, every push to `master` that changes the site publishes it again within a minute or two.
+Project → **Settings → Build**:
+
+- Root directory: `website`
+- Build command: `npm run build`
+- Deploy command: `npx wrangler deploy`
+- Build variable: `NODE_VERSION` = `22`
+
+Project → **Settings → Domains & Routes → Add → Custom domain** → `clgrbl.craftlover.shop`.
+The domain is on Cloudflare, so the DNS record and HTTPS certificate are created automatically.
+
+After that, every push to `master` publishes the site again within a minute or two.

@@ -1,0 +1,9 @@
+// Cloudflare Workers: serve the built VitePress site as static files
+{
+  "name": "craftlover-grbl",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./.vitepress/dist",
+    "not_found_handling": "404-page"
+  }
+}
