@@ -1010,4 +1010,7 @@ export const vi: Record<Key, string> = {
   'import.dxfUnits': '{name}: đã đổi đơn vị bản vẽ sang mm (× {k})',
   'recent.title': 'Dự án gần đây',
   'recent.clear': 'Xóa danh sách',
+  'drop.hint': 'Thả vào để nhập (SVG, DXF, PDF, AI, EPS, ảnh), mở dự án (.lzr) hoặc file G-code',
+  'drop.unsupported': 'Không phải loại file hỗ trợ: {list}',
+  'drop.tooBig': '{name} lớn hơn 50 MB.',
 };

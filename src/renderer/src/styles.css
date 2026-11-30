@@ -271,3 +271,8 @@ kbd { background: #16181c; border: 1px solid var(--line); border-bottom-width: 2
 .keys-row button.tiny { float: none; }
 .keys-input { font: 12px Consolas, monospace; text-align: center; cursor: pointer; }
 .keys-input:focus { outline: 2px solid #2f7cf6; }
+
+/* Drag and drop from Explorer */
+.drop-overlay { position: fixed; inset: 0; z-index: 1000; pointer-events: none; display: flex; align-items: center; justify-content: center;
+  background: rgba(47, 124, 246, 0.12); border: 3px dashed var(--accent); }
+.drop-overlay > div { background: var(--panel); color: var(--text); padding: 14px 22px; border-radius: 8px; font-size: 16px; box-shadow: 0 4px 20px rgba(0,0,0,.4); }

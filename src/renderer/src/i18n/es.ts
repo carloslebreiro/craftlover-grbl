@@ -1028,4 +1028,7 @@ export const es: Record<Key, string> = {
   'import.dxfUnits': '{name}: unidades convertidas a mm (× {k})',
   'recent.title': 'Proyectos recientes',
   'recent.clear': 'Borrar lista',
+  'drop.hint': 'Suelta para importar (SVG, DXF, PDF, AI, EPS, imágenes), abrir un proyecto (.lzr) o un archivo G-code',
+  'drop.unsupported': 'Archivo no compatible: {list}',
+  'drop.tooBig': '{name} supera los 50 MB.',
 };

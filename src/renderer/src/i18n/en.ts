@@ -1026,6 +1026,9 @@ export const en = {
   'import.dxfUnits': '{name}: drawing units converted to mm (× {k})',
   'recent.title': 'Recent projects',
   'recent.clear': 'Clear list',
+  'drop.hint': 'Drop to import (SVG, DXF, PDF, AI, EPS, images), open a project (.lzr) or a G-code file',
+  'drop.unsupported': 'Not a supported file: {list}',
+  'drop.tooBig': '{name} is larger than 50 MB.',
 };
 
 export type Key = keyof typeof en;

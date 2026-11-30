@@ -64,6 +64,8 @@ declare global {
       recentProjects(): Promise<{ name: string; path: string }[]>;
       openRecent(file: string): Promise<{ name: string; text: string }>;
       clearRecent(): Promise<void>;
+      pathOf(f: File): string;
+      openDroppedProject(file: string): Promise<{ name: string; text: string }>;
       autosaveWrite(text: string): Promise<void>;
       autosaveRead(): Promise<{ text: string; time: number } | null>;
       autosaveClear(): Promise<void>;

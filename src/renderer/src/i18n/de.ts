@@ -1028,4 +1028,7 @@ export const de: Record<Key, string> = {
   'import.dxfUnits': '{name}: Zeichnungseinheiten in mm umgerechnet (× {k})',
   'recent.title': 'Zuletzt geöffnet',
   'recent.clear': 'Liste leeren',
+  'drop.hint': 'Ablegen zum Importieren (SVG, DXF, PDF, AI, EPS, Bilder), Projekt (.lzr) oder G-Code öffnen',
+  'drop.unsupported': 'Nicht unterstützte Datei: {list}',
+  'drop.tooBig': '{name} ist größer als 50 MB.',
 };

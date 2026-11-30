@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, IpcRendererEvent, webUtils } from 'electron';
 
 function on<T>(channel: string, cb: (v: T) => void) {
   const h = (_e: IpcRendererEvent, v: T) => cb(v);
@@ -32,6 +32,9 @@ const api = {
   recentProjects: () => ipcRenderer.invoke('project:recent'),
   openRecent: (file: string) => ipcRenderer.invoke('project:openRecent', file),
   clearRecent: () => ipcRenderer.invoke('project:clearRecent'),
+  /** Full path of a file dropped from Explorer ('' when it has none) */
+  pathOf: (f: File) => webUtils.getPathForFile(f),
+  openDroppedProject: (file: string) => ipcRenderer.invoke('project:openDropped', file),
   autosaveWrite: (text: string) => ipcRenderer.invoke('autosave:write', text),
   autosaveRead: () => ipcRenderer.invoke('autosave:read'),
   autosaveClear: () => ipcRenderer.invoke('autosave:clear'),

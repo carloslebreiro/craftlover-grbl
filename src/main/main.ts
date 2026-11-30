@@ -116,15 +116,50 @@ ipcMain.handle('app:setLang', (_e, l: string) => {
   if (l in DIALOG_TEXT) uiLang = l as keyof typeof DIALOG_TEXT;
 });
 
+// ---------- Last folder per kind of file: every Open/Save dialog starts where the last one of
+// its kind was used (import, projects, G-code, exports …), also after restarting ----------
+const dirsFile = () => path.join(app.getPath('userData'), 'dirs.json');
+let dirs: Record<string, string> | null = null;
+async function lastDir(kind: string): Promise<string | undefined> {
+  if (!dirs) {
+    try {
+      const v = JSON.parse(await readFile(dirsFile(), 'utf8'));
+      dirs = v && typeof v === 'object' ? v : {};
+    } catch {
+      dirs = {};
+    }
+  }
+  const d = dirs![kind];
+  if (typeof d !== 'string') return undefined;
+  try {
+    return (await stat(d)).isDirectory() ? d : undefined;
+  } catch {
+    return undefined;
+  }
+}
+async function rememberDir(kind: string, file: string) {
+  await lastDir(kind);
+  dirs![kind] = path.dirname(file);
+  await writeFile(dirsFile(), JSON.stringify(dirs), 'utf8').catch(() => {});
+}
+/** Save dialog default: the suggested name inside the last folder of that kind */
+async function saveAt(kind: string, name: string) {
+  const d = await lastDir(kind);
+  return d && !path.isAbsolute(name) ? path.join(d, name) : name;
+}
+
+const IMPORT_EXT = ['svg', 'dxf', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'pdf', 'eps', 'ai'];
 ipcMain.handle('file:open', async () => {
   const r = await dialog.showOpenDialog(win!, {
+    defaultPath: await lastDir('import'),
     properties: ['openFile', 'multiSelections'],
     filters: [
-      { name: dt().graphics, extensions: ['svg', 'dxf', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'pdf', 'eps', 'ai'] },
+      { name: dt().graphics, extensions: IMPORT_EXT },
       { name: dt().all, extensions: ['*'] },
     ],
   });
   if (r.canceled) return [];
+  if (r.filePaths[0]) await rememberDir('import', r.filePaths[0]);
   return Promise.all(
     r.filePaths.map(async (p) => ({ name: path.basename(p), data: new Uint8Array(await readFile(p)) })),
   );
@@ -139,10 +174,12 @@ const TEXT_FILTERS: Record<'gcode' | 'settings' | 'csv', Electron.FileFilter[]> 
 /** Open a G-code file (to run it) or a GRBL settings backup. Read only, at most 50 MB. */
 ipcMain.handle('file:openText', async (_e, kind: 'gcode' | 'settings' | 'csv') => {
   const r = await dialog.showOpenDialog(win!, {
+    defaultPath: await lastDir(kind),
     properties: ['openFile'],
     filters: [...(TEXT_FILTERS[kind] ?? TEXT_FILTERS.gcode), { name: dt().all, extensions: ['*'] }],
   });
   if (r.canceled || !r.filePaths[0]) return null;
+  await rememberDir(kind, r.filePaths[0]);
   const st = await stat(r.filePaths[0]);
   if (st.size > 50 * 1024 * 1024) throw new Error('FILE_TOO_BIG');
   return { name: path.basename(r.filePaths[0]), text: await readFile(r.filePaths[0], 'utf8') };
@@ -157,11 +194,13 @@ const SAVE_FILTERS: Record<string, Electron.FileFilter[]> = {
 };
 
 ipcMain.handle('file:saveText', async (_e, defaultName: string, text: string, kind: 'gcode' | 'project' | 'settings' | 'svg' | 'dxf' = 'gcode') => {
+  const dk = kind === 'svg' || kind === 'dxf' ? 'export' : kind;
   const r = await dialog.showSaveDialog(win!, {
-    defaultPath: defaultName,
+    defaultPath: await saveAt(dk, defaultName),
     filters: kind === 'project' ? [{ name: dt().project, extensions: ['lzr'] }] : (SAVE_FILTERS[kind] ?? SAVE_FILTERS.gcode),
   });
   if (r.canceled || !r.filePath) return false;
+  await rememberDir(dk, r.filePath);
   await writeFile(r.filePath, text, 'utf8');
   return true;
 });
@@ -183,8 +222,9 @@ ipcMain.handle('app:openUrl', (_e, url: string) => {
 
 /** Save binary data (a processed image) via a Save dialog */
 ipcMain.handle('file:saveBinary', async (_e, defaultName: string, data: Uint8Array, kind: 'png' = 'png') => {
-  const r = await dialog.showSaveDialog(win!, { defaultPath: defaultName, filters: SAVE_FILTERS[kind] ?? SAVE_FILTERS.png });
+  const r = await dialog.showSaveDialog(win!, { defaultPath: await saveAt('export', defaultName), filters: SAVE_FILTERS[kind] ?? SAVE_FILTERS.png });
   if (r.canceled || !r.filePath) return false;
+  await rememberDir('export', r.filePath);
   await writeFile(r.filePath, data);
   return true;
 });
@@ -216,12 +256,21 @@ async function addRecent(file: string) {
 }
 
 ipcMain.handle('file:openProject', async () => {
-  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: dt().project, extensions: ['lzr'] }] });
+  const r = await dialog.showOpenDialog(win!, { defaultPath: projectPath ? path.dirname(projectPath) : await lastDir('project'), properties: ['openFile'], filters: [{ name: dt().project, extensions: ['lzr'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
-  const text = await readFile(r.filePaths[0], 'utf8');
-  projectPath = r.filePaths[0];
-  await addRecent(projectPath);
-  return { name: path.basename(projectPath), text };
+  return openProjectFile(r.filePaths[0]);
+});
+async function openProjectFile(file: string) {
+  const text = await readFile(file, 'utf8');
+  projectPath = file;
+  await addRecent(file);
+  await rememberDir('project', file);
+  return { name: path.basename(file), text };
+}
+/** A project file dragged onto the window from Explorer (only .lzr files) */
+ipcMain.handle('project:openDropped', async (_e, file: string) => {
+  if (typeof file !== 'string' || !path.isAbsolute(file) || path.extname(file).toLowerCase() !== '.lzr') throw new Error('NOT_PROJECT');
+  return openProjectFile(file);
 });
 
 /** Recent projects that still exist (newest first) */
@@ -251,9 +300,10 @@ ipcMain.handle('project:clearRecent', () => atomicWrite(recentFile(), '[]'));
 ipcMain.handle('project:save', async (_e, text: string, saveAs: boolean, defaultName: string) => {
   let file = saveAs ? null : projectPath;
   if (!file) {
-    const r = await dialog.showSaveDialog(win!, { defaultPath: projectPath ?? defaultName, filters: [{ name: dt().project, extensions: ['lzr'] }] });
+    const r = await dialog.showSaveDialog(win!, { defaultPath: projectPath ?? (await saveAt('project', defaultName)), filters: [{ name: dt().project, extensions: ['lzr'] }] });
     if (r.canceled || !r.filePath) return null;
     file = r.filePath;
+    await rememberDir('project', file);
   }
   await atomicWrite(file, text);
   projectPath = file;
@@ -294,14 +344,16 @@ ipcMain.handle('library:save', async (_e, presets: unknown) => {
   await rename(tmp, libraryFile());
 });
 ipcMain.handle('library:export', async (_e, text: string) => {
-  const r = await dialog.showSaveDialog(win!, { defaultPath: 'materials.json', filters: [{ name: dt().library, extensions: ['json'] }] });
+  const r = await dialog.showSaveDialog(win!, { defaultPath: await saveAt('library', 'materials.json'), filters: [{ name: dt().library, extensions: ['json'] }] });
   if (r.canceled || !r.filePath) return false;
+  await rememberDir('library', r.filePath);
   await writeFile(r.filePath, text, 'utf8');
   return true;
 });
 ipcMain.handle('library:import', async () => {
-  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: dt().library, extensions: ['json'] }] });
+  const r = await dialog.showOpenDialog(win!, { defaultPath: await lastDir('library'), properties: ['openFile'], filters: [{ name: dt().library, extensions: ['json'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
+  await rememberDir('library', r.filePaths[0]);
   return readFile(r.filePaths[0], 'utf8');
 });
 

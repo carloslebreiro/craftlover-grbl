@@ -70,6 +70,10 @@ const DEFAULT_MACHINE: MachineProfile = {
 };
 
 /** Saved machine profile, upgraded to the current fields. */
+/** Files that can be dropped on the window */
+const IMPORT_EXT = ['svg', 'dxf', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'pdf', 'eps', 'ai'];
+const GCODE_EXT = ['gcode', 'nc', 'gc', 'ngc', 'tap'];
+
 function initialMachine(): MachineProfile {
   let m = load('machine', DEFAULT_MACHINE);
   // v0.1 framed with the laser off (0 %) and had no toggle: switch to the visible beam once
@@ -575,7 +579,7 @@ export function App() {
   }, [showPreview, items, layers, machine, originMode, anchor, userOrigin, finish, runSelected, runSelected ? selectedIds : null, originMode === 'current' ? g.status.wpos : null]);
 
   // ---------- Import ----------
-  async function importFiles(given?: { name: string; data: Uint8Array }[]) {
+  async function importFiles(given?: { name: string; data: Uint8Array }[], alerts = false) {
     const files = given ?? (await window.laser.openFiles());
     for (const f of files) {
       const ext = f.name.split('.').pop()!.toLowerCase();
@@ -621,7 +625,7 @@ export function App() {
         g.push(t('import.done', { name: f.name }));
       } catch (e) {
         g.push(t('import.errorLog', { name: f.name, msg: errorText(e) }));
-        if (!given) alert(t('import.errorAlert', { name: f.name, msg: errorText(e) }));
+        if (!given || alerts) alert(t('import.errorAlert', { name: f.name, msg: errorText(e) }));
       }
     }
     setBusy('');
@@ -1233,6 +1237,75 @@ export function App() {
     window.laser.autosaveClear();
   }
 
+  // ---------- Drag and drop from Explorer ----------
+  // Graphics are imported, a .lzr project is opened, a G-code file goes to the preview window
+  const [dragOver, setDragOver] = useState(false);
+  async function handleDrop(files: File[]) {
+    const ext = (f: File) => f.name.split('.').pop()!.toLowerCase();
+    const project = files.find((f) => ext(f) === 'lzr');
+    const gcode = files.filter((f) => GCODE_EXT.includes(ext(f)));
+    const graphics = files.filter((f) => IMPORT_EXT.includes(ext(f)));
+    const other = files.filter((f) => f !== project && !gcode.includes(f) && !graphics.includes(f));
+    if (other.length) g.push(t('drop.unsupported', { list: other.map((f) => f.name).join(', ') }));
+    if (project) {
+      const file = window.laser.pathOf(project);
+      if (!(dirty && !confirm(t('project.discard'))) && file) {
+        try {
+          loadProjectText(await window.laser.openDroppedProject(file));
+        } catch (e) {
+          alert(t('project.openFailed', { msg: errorText(e) }));
+        }
+        refreshRecent();
+      }
+    }
+    if (graphics.length) {
+      const data = await Promise.all(graphics.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+      await importFiles(data, true);
+    }
+    if (gcode[0]) {
+      if (running) g.push(`⚠ ${t('job.busy')}`);
+      else if (gcode[0].size > 50 * 1024 * 1024) alert(t('drop.tooBig', { name: gcode[0].name }));
+      else showGcodeFile({ name: gcode[0].name, text: await gcode[0].text() });
+    }
+  }
+  const dropRef = useRef(handleDrop);
+  dropRef.current = handleDrop;
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setDragOver(true);
+    };
+    const over = (e: DragEvent) => {
+      // Without this the window would navigate to the dropped file
+      e.preventDefault();
+      if (hasFiles(e)) e.dataTransfer!.dropEffect = 'copy';
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) setDragOver(false);
+    };
+    const drop = (e: DragEvent) => {
+      e.preventDefault();
+      depth = 0;
+      setDragOver(false);
+      if (hasFiles(e) && e.dataTransfer!.files.length) dropRef.current(Array.from(e.dataTransfer!.files));
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
+
   async function openRecent(file: string) {
     if (dirty && !confirm(t('project.discard'))) return;
     try {
@@ -1525,6 +1598,13 @@ export function App() {
       if (cmd === 'recent') setRecent(r[0]);
       if (cmd === 'repeatInfo') setRepeatInfo(r[0]);
       if (cmd === 'framing') setFraming(!!r[0]);
+      if (cmd === 'drop') {
+        // Simulated drop: [{ name, text }], and whether to drop (or only drag over)
+        const dt = new DataTransfer();
+        for (const f of r[0] as { name: string; text: string }[]) dt.items.add(new File([f.text], f.name));
+        window.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt }));
+        if (r[1]) window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, cancelable: true }));
+      }
       if (cmd === 'machineDlg') setMachineOpen(true);
       if (cmd === 'wire') setWireframe(!!r[0]);
       if (cmd === 'keys') setShortcuts(r[0]);
@@ -1754,7 +1834,14 @@ export function App() {
   async function openGcodeFile() {
     try {
       const f = await window.laser.openText('gcode');
-      if (!f) return;
+      if (f) showGcodeFile(f);
+    } catch (e) {
+      alert(errorText(e));
+    }
+  }
+  /** Check a G-code file, then show it in the preview window to run */
+  function showGcodeFile(f: { name: string; text: string }) {
+    try {
       const c = checkGcodeFile(f.text);
       if (!c.lines.length) return alert(t('rf.empty'));
       if (c.inches) return alert(t('rf.inches'));
@@ -2211,6 +2298,11 @@ export function App() {
 
   return (
     <div className="app">
+      {dragOver && (
+        <div className="drop-overlay">
+          <div>{t('drop.hint')}</div>
+        </div>
+      )}
       <MenuBar
         menus={menus}
         right={
