@@ -1013,4 +1013,7 @@ export const vi: Record<Key, string> = {
   'drop.hint': 'Thả vào để nhập (SVG, DXF, PDF, AI, EPS, ảnh), mở dự án (.lzr) hoặc file G-code',
   'drop.unsupported': 'Không phải loại file hỗ trợ: {list}',
   'drop.tooBig': '{name} lớn hơn 50 MB.',
+  'ms.travel': 'Tốc độ di chuyển G0 (mm/ph)',
+  'ms.travelTip': 'Chỉ dùng để ước tính thời gian. G0 luôn chạy ở tốc độ tối đa của GRBL ($110/$111); giá trị này tự đọc từ máy mỗi lần kết nối và trước mỗi job. Muốn đổi tốc độ thật thì sửa trong Cài đặt GRBL ($$).',
+  'ms.travelFromGrbl': 'Tốc độ G0 lấy từ GRBL $110/$111: {v} mm/ph',
 };

@@ -1031,4 +1031,7 @@ export const de: Record<Key, string> = {
   'drop.hint': 'Ablegen zum Importieren (SVG, DXF, PDF, AI, EPS, Bilder), Projekt (.lzr) oder G-Code öffnen',
   'drop.unsupported': 'Nicht unterstützte Datei: {list}',
   'drop.tooBig': '{name} ist größer als 50 MB.',
+  'ms.travel': 'Verfahrgeschwindigkeit G0 (mm/min)',
+  'ms.travelTip': 'Nur für Zeitschätzungen. G0 läuft immer mit der Höchstgeschwindigkeit von GRBL ($110/$111); der Wert wird bei jedem Verbinden und vor jedem Auftrag von der Maschine gelesen. Die echte Geschwindigkeit in den GRBL-Einstellungen ($$) ändern.',
+  'ms.travelFromGrbl': 'G0-Geschwindigkeit aus GRBL $110/$111: {v} mm/min',
 };

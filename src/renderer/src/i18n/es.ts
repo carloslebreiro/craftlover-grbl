@@ -1031,4 +1031,7 @@ export const es: Record<Key, string> = {
   'drop.hint': 'Suelta para importar (SVG, DXF, PDF, AI, EPS, imágenes), abrir un proyecto (.lzr) o un archivo G-code',
   'drop.unsupported': 'Archivo no compatible: {list}',
   'drop.tooBig': '{name} supera los 50 MB.',
+  'ms.travel': 'Velocidad de desplazamiento G0 (mm/min)',
+  'ms.travelTip': 'Solo para estimar tiempos. G0 siempre va a la velocidad máxima de GRBL ($110/$111); este valor se lee de la máquina al conectar y antes de cada trabajo. La velocidad real se cambia en los ajustes GRBL ($$).',
+  'ms.travelFromGrbl': 'Velocidad G0 desde GRBL $110/$111: {v} mm/min',
 };

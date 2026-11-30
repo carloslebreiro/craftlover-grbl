@@ -523,15 +523,40 @@ export function App() {
   }, [g.progress?.state]);
   useEffect(() => {
     if (!g.connected) setReturnOffer(null);
-    // Home after connecting (machine option): the board resets when the port opens, so wait for it
-    if (!g.connected || !machine.homeOnConnect) return;
-    const id = setTimeout(() => {
+    if (!g.connected) return;
+    // After connecting (the board resets when the port opens, so wait for it): read the travel
+    // speed from $110/$111, then home if the machine option says so
+    let live = true;
+    const id = setTimeout(async () => {
+      try {
+        const st = await window.laser.readSettings();
+        if (live) syncTravel(st);
+      } catch {
+        /* checked again before every job */
+      }
+      if (!live || !machine.homeOnConnect) return;
       g.push(t('ms.homingNow'));
       g.send('$H');
     }, 2500);
-    return () => clearTimeout(id);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g.connected]);
+  /**
+   * G0 runs at GRBL's maximum rate ($110 for X, $111 for Y). The time estimates use the slower
+   * of the two, so they follow the machine whenever its settings are read.
+   */
+  function syncTravel(st: Record<string, string>) {
+    const rate = Math.min(Number(st['$110']), Number(st['$111']));
+    if (!Number.isFinite(rate) || rate < 100) return;
+    setMachine((m) => {
+      if (Math.abs(m.travelSpeed - rate) < 1) return m;
+      g.push(t('ms.travelFromGrbl', { v: Math.round(rate) }));
+      return { ...m, travelSpeed: Math.round(rate) };
+    });
+  }
   /** Manual return after STOP: only when the controller has finished stopping and is Idle */
   function returnToStart() {
     const pos = returnOffer;
@@ -1720,6 +1745,7 @@ export function App() {
       alert(t('check.failed', { msg: errorText(e) }));
       return { ok: false, unverified: true };
     }
+    syncTravel(r.settings);
     const problems: string[] = [];
     const state = r.state.split(':')[0];
     if (r.jobActive) problems.push(t('job.busy'));

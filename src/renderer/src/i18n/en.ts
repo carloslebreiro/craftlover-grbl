@@ -1029,6 +1029,9 @@ export const en = {
   'drop.hint': 'Drop to import (SVG, DXF, PDF, AI, EPS, images), open a project (.lzr) or a G-code file',
   'drop.unsupported': 'Not a supported file: {list}',
   'drop.tooBig': '{name} is larger than 50 MB.',
+  'ms.travel': 'Travel speed G0 (mm/min)',
+  'ms.travelTip': 'Used for time estimates only. G0 always runs at the GRBL maximum rate ($110/$111); this value is read from the machine on every connect and before every job. Change the real speed in GRBL settings ($$).',
+  'ms.travelFromGrbl': 'Travel speed (G0) from GRBL $110/$111: {v} mm/min',
 };
 
 export type Key = keyof typeof en;
