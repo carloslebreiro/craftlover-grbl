@@ -635,6 +635,7 @@ export function App() {
           pages.forEach((pg, i) => {
             const base = pages.length > 1 ? t('import.page', { name: f.name, n: i + 1 }) : f.name;
             const v = pg.vector;
+            if (v.skippedWhite) g.push(t('import.pdfWhite', { name: base, n: v.skippedWhite }));
             if (v.paths.length) add({ name: base, kind: 'vector', paths: v.paths, srcW: v.w, srcH: v.h, w: v.w, h: v.h, layerId: 'cut' });
             if (pg.raster) {
               const r = pg.raster;
@@ -645,6 +646,7 @@ export function App() {
         } else {
           const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
           const r = await importRaster(f.data, mime);
+          if (r.trimmed) g.push(t('import.trimmed', { name: f.name }));
           add({ name: f.name, kind: 'bitmap', bitmap: r.bitmap, srcW: r.w, srcH: r.h, w: r.w, h: r.h, layerId: 'image' });
         }
         g.push(t('import.done', { name: f.name }));

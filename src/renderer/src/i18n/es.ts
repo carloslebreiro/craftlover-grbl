@@ -1041,4 +1041,9 @@ export const es: Record<Key, string> = {
   'ip.dotsTip': 'Un punto grabado por píxel de pantalla: muestra el patrón real (desplázate para moverte).',
   'ip.info': '{w} × {h} mm · {cols} × {rows} puntos',
   'ip.hint': 'Negro = quemado. En madera el resultado sale más oscuro (cada punto se expande); deja la cara bastante clara aquí.',
+  'lp.whiteCut': 'Fondo blanco desde',
+  'lp.whiteCutTip': 'Los grises así de claros o más cuentan como blanco puro y nunca se graban. Evita puntos sueltos en fondos casi blancos. Bájalo si el fondo aún tiene puntos; 255 = desactivado.',
+  'lp.whiteCutOff': 'desact.',
+  'import.trimmed': '{name}: margen blanco recortado',
+  'import.pdfWhite': '{name}: {n} forma(s) blanca(s) omitida(s) (fondos)',
 };

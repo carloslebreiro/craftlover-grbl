@@ -1041,4 +1041,9 @@ export const de: Record<Key, string> = {
   'ip.dotsTip': 'Ein Gravurpunkt pro Bildschirmpixel: zeigt das echte Punktmuster (zum Bewegen scrollen).',
   'ip.info': '{w} × {h} mm · {cols} × {rows} Punkte',
   'ip.hint': 'Schwarz = gebrannt. Auf Holz wird es dunkler als hier (jeder Punkt läuft aus); das Gesicht hier eher hell lassen.',
+  'lp.whiteCut': 'Weißer Hintergrund ab',
+  'lp.whiteCutTip': 'So helle oder hellere Graustufen gelten als reines Weiß und werden nie graviert. Verhindert Streupunkte auf fast weißem Hintergrund. Senken, falls der Hintergrund noch Punkte hat; 255 = aus.',
+  'lp.whiteCutOff': 'aus',
+  'import.trimmed': '{name}: weißer Rand entfernt',
+  'import.pdfWhite': '{name}: {n} weiße Form(en) ausgelassen (Hintergründe)',
 };

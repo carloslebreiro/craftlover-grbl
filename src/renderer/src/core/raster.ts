@@ -29,6 +29,7 @@ function paramKey(item: Item, layer: Layer) {
     layer.gamma,
     layer.halftoneCell,
     layer.halftoneAngle,
+    layer.whiteCut,
     item.mask?.id,
   ].join('|');
 }
@@ -119,6 +120,8 @@ function sampleRaster(item: Item, layer: Layer): Raster {
   return { cols, rows, data: grayToPower(g, cols, rows, layer), px: item.w / cols, py: item.h / rows };
 }
 
+export const DEFAULT_WHITE_CUT = 245;
+
 /** Image adjustments of an image layer on gray levels (0 = black, 1 = white), in place. */
 export function adjustGray(g: Float32Array, layer: Pick<Layer, 'negative' | 'brightness' | 'contrast' | 'gamma'>) {
   const b = (layer.brightness ?? 0) / 200;
@@ -179,7 +182,12 @@ const BAYER8 = (() => {
  */
 export function grayToPower(g: Float32Array, cols: number, rows: number, layer: Layer): Float32Array {
   const data = new Float32Array(cols * rows);
-  if (layer.mode === 'image') adjustGray(g, layer);
+  if (layer.mode === 'image') {
+    adjustGray(g, layer);
+    // Off-white background (paper, JPEG noise): pure white, so no stray dots are burnt there
+    const cut = Math.min(255, Math.max(128, layer.whiteCut ?? DEFAULT_WHITE_CUT)) / 255;
+    if (cut < 1) for (let j = 0; j < g.length; j++) if (g[j] >= cut) g[j] = 1;
+  }
   const mode = layer.mode === 'fill' ? 'threshold' : layer.dither;
   const minF = Math.min(1, layer.minPower / Math.max(1, layer.power));
 

@@ -1039,6 +1039,11 @@ export const en = {
   'ip.dotsTip': 'One engraved dot per screen pixel: shows the real dot pattern (scroll to move around).',
   'ip.info': '{w} × {h} mm · {cols} × {rows} dots',
   'ip.hint': 'Black = burnt. On wood the result looks darker than this (each dot spreads), so keep the face fairly light here.',
+  'lp.whiteCut': 'White background from',
+  'lp.whiteCutTip': 'Gray levels this light or lighter count as pure white and are never engraved. Stops stray dots on off-white backgrounds (photos, scans, JPEG). Lower it if the background still gets dots; 255 = off.',
+  'lp.whiteCutOff': 'off',
+  'import.trimmed': '{name}: white margin around the picture trimmed',
+  'import.pdfWhite': '{name}: {n} white shape(s) left out (backgrounds, nothing to cut)',
 };
 
 export type Key = keyof typeof en;

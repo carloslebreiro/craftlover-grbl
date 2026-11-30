@@ -161,6 +161,11 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
               <NumField value={l.halftoneAngle ?? (l.dither === 'halftone' ? 45 : 0)} step={15} onCommit={(v) => patch({ halftoneAngle: ((v % 180) + 180) % 180 })} />
             </>
           )}
+          <label title={t('lp.whiteCutTip')}>{t('lp.whiteCut')}</label>
+          <div className="row">
+            <input type="range" min={200} max={255} value={l.whiteCut ?? 245} title={t('lp.whiteCutTip')} onChange={(e) => patch({ whiteCut: +e.target.value })} />
+            <span className="muted mono">{(l.whiteCut ?? 245) >= 255 ? t('lp.whiteCutOff') : l.whiteCut ?? 245}</span>
+          </div>
           <label title={t('lp.negativeTip')}>{t('lp.negative')}</label>
           <input type="checkbox" checked={!!l.negative} title={t('lp.negativeTip')} onChange={(e) => patch({ negative: e.target.checked })} />
           <label>{t('lp.brightness')}</label>

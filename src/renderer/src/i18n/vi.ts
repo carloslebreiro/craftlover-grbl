@@ -1023,4 +1023,9 @@ export const vi: Record<Key, string> = {
   'ip.dotsTip': 'Mỗi điểm khắc là một điểm màn hình: thấy đúng kiểu chấm thật (cuộn để xem các phần).',
   'ip.info': '{w} × {h} mm · {cols} × {rows} điểm',
   'ip.hint': 'Đen = điểm bị đốt. Trên gỗ ảnh thật sẽ tối hơn hình này (mỗi điểm cháy loang ra), nên để vùng mặt khá sáng ở đây.',
+  'lp.whiteCut': 'Nền trắng từ mức',
+  'lp.whiteCutTip': 'Các điểm sáng từ mức này trở lên được coi là trắng tinh và không bao giờ bị khắc. Tránh chấm lấm tấm trên nền gần trắng (ảnh chụp, ảnh scan, JPEG). Nền vẫn bị chấm thì kéo thấp xuống; 255 = tắt.',
+  'lp.whiteCutOff': 'tắt',
+  'import.trimmed': '{name}: đã cắt bỏ lề trắng quanh ảnh',
+  'import.pdfWhite': '{name}: đã bỏ {n} hình màu trắng (nền, không cần cắt)',
 };

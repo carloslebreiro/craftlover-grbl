@@ -67,6 +67,9 @@ export interface Layer {
   brightness?: number;
   contrast?: number;
   gamma?: number;
+  /** Image mode: gray levels from this value up (0..255) count as pure white and are never
+   *  burnt — stops dithering from sprinkling dots over an off-white background. Default 245; 255 = off */
+  whiteCut?: number;
   /** Image mode, halftone / newsprint: screen cell size (mm) and angle (degrees) */
   halftoneCell?: number;
   halftoneAngle?: number;
@@ -285,6 +288,7 @@ export interface MaterialPreset {
   gamma?: number;
   halftoneCell?: number;
   halftoneAngle?: number;
+  whiteCut?: number;
   fillAll?: boolean;
   constantPower?: boolean;
   fastWhitespace?: boolean;
