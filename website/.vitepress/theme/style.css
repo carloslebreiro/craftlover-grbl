@@ -1,0 +1,50 @@
+/* Colours taken from the app itself */
+:root {
+  --cl-bg: #ffffff;
+  --cl-panel: #f6f4ef;
+  --cl-line: #e3ded3;
+  --cl-text: #1d2026;
+  --cl-muted: #646b78;
+  --cl-accent: #2f7cf6;
+  --cl-go: #18a058;
+  --cl-laser: #e5243b;
+  --cl-warn: #f08a24;
+  --cl-bed: #f3efe6;
+  --cl-grid: rgba(29, 32, 38, 0.06);
+  --cl-grid-major: rgba(29, 32, 38, 0.1);
+
+  --vp-font-family-base: 'Be Vietnam Pro', ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --vp-c-brand-1: #1f6ae0;
+  --vp-c-brand-2: #2f7cf6;
+  --vp-c-brand-3: #2f7cf6;
+  --vp-c-brand-soft: rgba(47, 124, 246, 0.14);
+}
+
+.dark {
+  --cl-bg: #1b1d22;
+  --cl-panel: #23262d;
+  --cl-line: #343842;
+  --cl-text: #e6e8ec;
+  --cl-muted: #8b93a1;
+  --cl-grid: rgba(255, 255, 255, 0.035);
+  --cl-grid-major: rgba(255, 255, 255, 0.07);
+
+  --vp-c-bg: #1b1d22;
+  --vp-c-bg-alt: #17191d;
+  --vp-c-bg-elv: #23262d;
+  --vp-c-bg-soft: #23262d;
+  --vp-c-divider: #343842;
+  --vp-c-gutter: #111317;
+  --vp-c-text-1: #e6e8ec;
+  --vp-c-text-2: #a4abb8;
+  --vp-c-text-3: #8b93a1;
+  --vp-c-brand-1: #6aa3ff;
+  --vp-c-brand-2: #4f8ff9;
+  --vp-c-brand-3: #2f7cf6;
+}
+
+.VPNavBar .title {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}

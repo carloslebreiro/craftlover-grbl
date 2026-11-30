@@ -1,0 +1,37 @@
+# Install
+
+CraftLover GRBL runs on **Windows 10 and 11** (64-bit). It is free, needs no account and works without an internet connection.
+
+## 1. Download
+
+Get the latest `CraftLover-GRBL-Setup-x.y.z.exe` from the [releases page](https://github.com/craft-lover-lab/craftlover-grbl/releases/latest).
+
+::: info Windows may warn you
+The installer is not code-signed yet, so Windows SmartScreen can show "Windows protected your PC". Click **More info → Run anyway**. The source code is public on GitHub, and you can build the installer yourself.
+:::
+
+## 2. Install the USB driver
+
+Most GRBL boards use a **CH340** or **CP210x** USB chip. Windows 10/11 usually installs the driver by itself. If the machine does not show up as a COM port in the app, install the driver from your laser maker's site.
+
+## 3. First start
+
+The first time the app opens, a short setup wizard asks:
+
+1. **Language**: English, Tiếng Việt, Español or Deutsch.
+2. **Machine**: pick your laser from the [list](./machines), or choose *Other (GRBL)* and type the work area.
+3. **Connect** (optional): plug in the USB cable, turn the machine on and click **Connect**. The app reads the work area (`$130`/`$131`), S max (`$30`) and laser mode (`$32`) from GRBL. If laser mode is off, it offers to turn it on.
+
+You can change all of this later in **Laser → Machine settings**, and add more machines from **Laser → Machine → Add machine…**
+
+## 4. Your first job
+
+1. **Import** an SVG, DXF, PDF or image, or drag the file onto the window.
+2. Each colour becomes a **layer**. Set its mode (Line, Fill, Image), speed and power.
+3. Focus the laser on the material.
+4. Click **Frame** to trace the outline with a faint beam and check where the job lands.
+5. Click **Start**.
+
+::: danger Safety
+Never leave a running laser alone, wear glasses made for your laser's wavelength, and keep a fire extinguisher close.
+:::
