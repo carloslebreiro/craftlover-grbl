@@ -5,7 +5,14 @@ import { nest, type NestInput } from './nest';
 self.onmessage = (e: MessageEvent<{ input: NestInput; timeMs: number }>) => {
   const { input, timeMs } = e.data;
   try {
-    const best = nest(input, timeMs, (r, tries) => postMessage({ type: 'best', result: r, tries }));
+    const best = nest(
+      input,
+      timeMs,
+      (r, tries) => postMessage({ type: 'best', result: r, tries }),
+      undefined,
+      Math.random,
+      (done, total) => postMessage({ type: 'part', done, total }),
+    );
     postMessage({ type: 'done', result: best });
   } catch (err) {
     postMessage({ type: 'error', message: String((err as Error)?.message ?? err) });

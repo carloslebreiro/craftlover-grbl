@@ -473,6 +473,8 @@ export const es: Record<Key, string> = {
   'nest.stopTip': 'Dejar de buscar y usar la mejor disposición encontrada hasta ahora',
   'nest.running': 'Buscando… quedan {s} s · {tries} disposiciones probadas',
   'nest.first': 'Calculando la primera disposición…',
+  'nest.firstTime': 'Calculando… {s} s',
+  'nest.firstParts': 'Primera disposición: {done} de {total} piezas colocadas…',
   'nest.best': 'Mejor hasta ahora: {n}/{total} piezas colocadas',
   'nest.bestFill': 'Mejor hasta ahora: {n} piezas',
   'nest.noRect': 'Selecciona un rectángulo (dibujado con la herramienta rectángulo) junto con las piezas para usarlo como área.',

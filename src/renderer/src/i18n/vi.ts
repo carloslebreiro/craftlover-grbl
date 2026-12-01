@@ -455,6 +455,8 @@ export const vi: Record<Key, string> = {
   'nest.stopTip': 'Dừng tìm và dùng cách xếp tốt nhất đã tìm được',
   'nest.running': 'Đang tìm… còn {s} giây · đã thử {tries} cách xếp',
   'nest.first': 'Đang tính cách xếp đầu tiên…',
+  'nest.firstTime': 'Đang tính… {s} giây',
+  'nest.firstParts': 'Cách xếp đầu tiên: đã đặt {done}/{total} phần…',
   'nest.best': 'Tốt nhất hiện tại: xếp được {n}/{total} chi tiết',
   'nest.bestFill': 'Tốt nhất hiện tại: {n} chi tiết',
   'nest.noRect': 'Hãy chọn thêm một hình chữ nhật (vẽ bằng công cụ chữ nhật) cùng các chi tiết để dùng làm vùng xếp.',

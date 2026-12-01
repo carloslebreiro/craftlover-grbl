@@ -120,7 +120,6 @@ function simplifyRing(ring: Path, tol: number): Path {
  * the simplified outline still covers the real one.
  */
 export function nestOutline(polys: Pt[][], grow: number): Paths {
-  const tol = 0.15 * SCALE;
   const rings = polys.map(toPath).filter((r) => r.length >= 3);
   // Same orientation for all, so NonZero merges everything into outer outlines
   for (const r of rings) if (!ClipperLib.Clipper.Orientation(r)) r.reverse();
@@ -132,7 +131,14 @@ export function nestOutline(polys: Pt[][], grow: number): Paths {
   for (const r0 of merged) {
     const r = ClipperLib.Clipper.CleanPolygon(r0, 0.02 * SCALE);
     if (r.length < 3) continue;
-    const s = simplifyRing(r, tol);
+    // 0.15 mm, coarser (up to 0.5 mm) for very detailed outlines: the no-fit polygons grow with
+    // the product of the point counts
+    let tol = 0.15 * SCALE;
+    let s = simplifyRing(r, tol);
+    while (s.length > MAX_POINTS && tol < 0.5 * SCALE) {
+      tol = Math.min(0.5 * SCALE, tol * 1.5);
+      s = simplifyRing(r, tol);
+    }
     // Simplifying may cut inwards by up to `tol`: grow that ring back so it still covers the part
     if (s.length < r.length) {
       for (const q of offset([s], tol)) if (ClipperLib.Clipper.Orientation(q)) out.push(q);
@@ -142,6 +148,9 @@ export function nestOutline(polys: Pt[][], grow: number): Paths {
   }
   return out;
 }
+
+/** Points per nested outline above which the simplification gets coarser */
+const MAX_POINTS = 120;
 
 function rotate(paths: Paths, deg: number): Paths {
   if (!deg) return paths;
@@ -170,6 +179,41 @@ function boxOf(paths: Paths): IBox {
 }
 const shift = (paths: Paths, dx: number, dy: number): Paths => paths.map((r) => r.map((p) => ({ X: p.X + dx, Y: p.Y + dy })));
 
+/**
+ * Minkowski sum of two closed outlines (their borders swept along each other). Same result as
+ * Clipper's MinkowskiSum, but the edge-by-edge quads are merged per edge of `a` and then in
+ * pairs: one union of all n×m overlapping quads takes minutes for outlines of a few hundred
+ * points, this takes well under a second.
+ */
+function minkowski(b: Path, a: Path): Paths {
+  let level: Paths[] = [];
+  for (let i = 0; i < a.length; i++) {
+    const a1 = a[i];
+    const a2 = a[(i + 1) % a.length];
+    const quads: Paths = [];
+    for (let j = 0; j < b.length; j++) {
+      const b1 = b[j];
+      const b2 = b[(j + 1) % b.length];
+      const q = [
+        { X: a1.X + b1.X, Y: a1.Y + b1.Y },
+        { X: a2.X + b1.X, Y: a2.Y + b1.Y },
+        { X: a2.X + b2.X, Y: a2.Y + b2.Y },
+        { X: a1.X + b2.X, Y: a1.Y + b2.Y },
+      ];
+      // All the same way round: with NonZero, a reversed quad would cancel the others
+      if (!ClipperLib.Clipper.Orientation(q)) q.reverse();
+      quads.push(q);
+    }
+    level.push(clip(ClipperLib.ClipType.ctUnion, quads, []));
+  }
+  while (level.length > 1) {
+    const next: Paths[] = [];
+    for (let i = 0; i < level.length; i += 2) next.push(i + 1 < level.length ? clip(ClipperLib.ClipType.ctUnion, [...level[i], ...level[i + 1]], []) : level[i]);
+    level = next;
+  }
+  return level[0] ?? [];
+}
+
 /** Positions of B (its offset) where B touches/overlaps A: A ⊕ (−B). */
 function noFitPolygon(A: Paths, B: Paths): Paths {
   const parts: Paths = [];
@@ -177,7 +221,7 @@ function noFitPolygon(A: Paths, B: Paths): Paths {
     const neg = b.map((p) => ({ X: -p.X, Y: -p.Y }));
     for (const a of A) {
       // The sum of the outlines sweeps the border; the interior of A shifted by one point of −B fills the middle
-      for (const q of ClipperLib.Clipper.MinkowskiSum(neg, a, true)) parts.push(q);
+      for (const q of minkowski(neg, a)) if (q.length >= 3) parts.push(q);
       parts.push(a.map((p) => ({ X: p.X + neg[0].X, Y: p.Y + neg[0].Y })));
     }
   }
@@ -224,9 +268,9 @@ export class Nester {
       const area = base.reduce((t, r) => t + Math.abs(ClipperLib.Clipper.Area(r)), 0);
       return { rot, area };
     });
-    const obs = input.obstacles.map(toPath).filter((r) => r.length >= 3);
-    for (const r of obs) if (!ClipperLib.Clipper.Orientation(r)) r.reverse();
-    this.obstacles = obs.length ? offset(clip(ClipperLib.ClipType.ctUnion, obs, []), grow * SCALE) : [];
+    // Only the outer outlines of the other objects, simplified like the parts: their engraving
+    // (text, details) lies inside and would make every no-fit polygon huge and very slow
+    this.obstacles = input.obstacles.length ? nestOutline(input.obstacles, grow) : [];
     // Parts are grown by half the gap, so the edge only needs the rest of the margin
     const inset = Math.max(0, input.margin - grow) * SCALE;
     const c = input.container;
@@ -300,12 +344,13 @@ export class Nester {
   private obstacleCache = new Map<number, Paths>();
 
   /** One greedy layout for a given part order. */
-  run(order: number[]): NestResult {
+  run(order: number[], onPart?: (done: number, total: number) => void): NestResult {
     const placed: Placed[] = [];
     const unplaced: number[] = [];
     let total: IBox | null = null;
     const add = (s: number) => {
       const p = this.placeOne(s, placed, this.obstacleCache, total);
+      onPart?.(placed.length + unplaced.length + (p ? 1 : 0), order.length);
       if (!p) return false;
       placed.push(p);
       total = total
@@ -358,11 +403,13 @@ export function nest(
   onBest?: (r: NestResult, tries: number) => void,
   shouldStop?: () => boolean,
   rnd: () => number = Math.random,
+  onFirstPart?: (done: number, total: number) => void,
 ): NestResult {
   const n = new Nester(input);
   const start = Date.now();
   let order = n.defaultOrder();
-  let best = n.run(order);
+  // The first layout can take a while with many detailed parts: report each part placed
+  let best = n.run(order, onFirstPart);
   let tries = 1;
   onBest?.(best, tries);
   // Only one part type: the order cannot change anything

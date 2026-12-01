@@ -471,6 +471,8 @@ export const en = {
   'nest.stopTip': 'Stop searching and use the best layout found so far',
   'nest.running': 'Searching… {s} s left · {tries} layouts tried',
   'nest.first': 'Computing the first layout…',
+  'nest.firstTime': 'Working… {s} s',
+  'nest.firstParts': 'First layout: {done} of {total} parts placed…',
   'nest.best': 'Best so far: {n}/{total} parts placed',
   'nest.bestFill': 'Best so far: {n} parts',
   'nest.noRect': 'Select a rectangle (drawn with the rectangle tool) together with the parts to use it as the area.',

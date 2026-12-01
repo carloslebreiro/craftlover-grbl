@@ -473,6 +473,8 @@ export const de: Record<Key, string> = {
   'nest.stopTip': 'Suche beenden und das bisher beste Layout verwenden',
   'nest.running': 'Suche… noch {s} s · {tries} Layouts versucht',
   'nest.first': 'Erstes Layout wird berechnet…',
+  'nest.firstTime': 'Berechnung… {s} s',
+  'nest.firstParts': 'Erstes Layout: {done} von {total} Teilen platziert…',
   'nest.best': 'Bisher bestes: {n}/{total} Teile platziert',
   'nest.bestFill': 'Bisher bestes: {n} Teile',
   'nest.noRect': 'Wählen Sie ein Rechteck (mit dem Rechteck-Werkzeug gezeichnet) zusammen mit den Teilen aus, um es als Bereich zu verwenden.',

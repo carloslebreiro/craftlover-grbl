@@ -35,7 +35,7 @@ export function NestDialog(p: {
     return p.hasRect ? v : { ...v, area: 'bed' };
   });
   const set = (x: Partial<NestOptions>) => setO((v) => ({ ...v, ...x }));
-  const [run, setRun] = useState<{ plan: NestPlan; best: NestResult | null; tries: number; started: number } | null>(null);
+  const [run, setRun] = useState<{ plan: NestPlan; best: NestResult | null; tries: number; started: number; done: number; total: number } | null>(null);
   const [err, setErr] = useState('');
   const [now, setNow] = useState(Date.now());
   const worker = useRef<Worker | null>(null);
@@ -69,9 +69,13 @@ export function NestDialog(p: {
     const w = new Worker(new URL('../core/nestWorker.ts', import.meta.url), { type: 'module' });
     worker.current = w;
     latest.current = { plan, best: null };
-    setRun({ plan, best: null, tries: 0, started: Date.now() });
-    w.onmessage = (e: MessageEvent<{ type: string; result?: NestResult; tries?: number; message?: string }>) => {
+    setRun({ plan, best: null, tries: 0, started: Date.now(), done: 0, total: 0 });
+    w.onmessage = (e: MessageEvent<{ type: string; result?: NestResult; tries?: number; message?: string; done?: number; total?: number }>) => {
       const d = e.data;
+      if (d.type === 'part') {
+        setRun((r) => (r ? { ...r, done: d.done ?? 0, total: d.total ?? 0 } : r));
+        return;
+      }
       if (d.type === 'error') {
         setErr(d.message ?? '');
         worker.current?.terminate();
@@ -135,13 +139,15 @@ export function NestDialog(p: {
         </label>
         {run && (
           <div className="muted nest-progress">
-            {t('nest.running', { s: Math.max(0, Math.ceil((o.timeMs - (now - run.started)) / 1000)), tries: run.tries })}
+            {best ? t('nest.running', { s: Math.max(0, Math.ceil((o.timeMs - (now - run.started)) / 1000)), tries: run.tries }) : t('nest.firstTime', { s: Math.round((now - run.started) / 1000) })}
             <br />
             {best
               ? o.fill
                 ? t('nest.bestFill', { n: best.placements.length })
                 : t('nest.best', { n: best.placements.length, total })
-              : t('nest.first')}
+              : run.total
+                ? t('nest.firstParts', { done: run.done, total: run.total })
+                : t('nest.first')}
             {best?.bounds && ` · ${(best.bounds.maxX - best.bounds.minX).toFixed(0)} × ${(best.bounds.maxY - best.bounds.minY).toFixed(0)} mm`}
           </div>
         )}
