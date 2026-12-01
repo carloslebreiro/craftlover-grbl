@@ -1,0 +1,37 @@
+CraftLover GRBL - free, open-source laser software for GRBL machines
+https://clgrbl.craftlover.shop
+
+PRIVACY
+CraftLover GRBL does not collect personal data and has no accounts, ads or telemetry. Your designs, projects and settings stay on this computer.
+The only network connection the app makes on its own is the update check: when it starts, it asks GitHub (github.com) whether a newer version exists, and it downloads an update from GitHub only when you click Download. GitHub receives your IP address with these requests. You can turn the check at start-up off in Help > Check for updates ("Check for updates when the app starts").
+Privacy policy: https://clgrbl.craftlover.shop/privacy
+
+LASER SAFETY
+Laser engravers and cutters can cause eye injury, burns and fire. Wear laser safety glasses, never leave a running machine unattended, keep a fire extinguisher nearby and ventilate the room. The STOP button in the app is a software stop, not an emergency stop.
+
+UNINSTALLING
+Use Windows Settings > Apps > Installed apps > CraftLover GRBL > Uninstall.
+
+----------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 cuongvd2702
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -80,7 +80,8 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "CraftLover GRBL"
+      "shortcutName": "CraftLover GRBL",
+      "license": "build/installer-license.txt"
     },
     "publish": [
       {

@@ -1,6 +1,11 @@
 name: Release
 
-# Push a version tag (e.g. v0.2.0) to build the Windows installer and publish a GitHub Release.
+# Publishing a version: `npm run release` checks the version and the notes file, then pushes the
+# tag v<version>. This workflow builds the Windows installer on GitHub's own runner, has it signed
+# by SignPath (once the SIGNPATH_* settings exist; until then the installer stays unsigned),
+# and publishes the GitHub Release with the update feed for electron-updater.
+#
+# Run it by hand (Actions → Release → Run workflow) to build without publishing anything.
 on:
   push:
     tags: ['v*']
@@ -8,32 +13,80 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      - name: The tag matches package.json and has release notes
+        if: env.PUBLISH == 'true'
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME but package.json says $v"; exit 1; }
+          test -f "release-notes/$GITHUB_REF_NAME.md" || { echo "Missing release-notes/$GITHUB_REF_NAME.md"; exit 1; }
+
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      # Builds the app and the NSIS installer in release/ (serialport is rebuilt for Electron)
+      # The app and the NSIS installer in release/, plus latest.yml and the block map
       - run: npm run dist
-      - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/')
+
+      - name: Upload the unsigned installer
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-unsigned
+          path: release/CraftLover-GRBL-Setup.exe
+          if-no-files-found: error
+
+      # Code signing by SignPath Foundation. Every request is approved by hand on signpath.io.
+      - name: Sign the installer (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Use the signed installer and update the feed
+        if: env.SIGN == 'true'
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/*.exe \
-            --title "CraftLover GRBL ${GITHUB_REF_NAME#v}" \
-            --generate-notes
+          cp signed/CraftLover-GRBL-Setup.exe release/CraftLover-GRBL-Setup.exe
+          node scripts/update-feed.mjs release/CraftLover-GRBL-Setup.exe
+
       - name: Keep the installer as a build artifact
         uses: actions/upload-artifact@v4
         with:
           name: installer
-          path: release/*.exe
+          path: |
+            release/CraftLover-GRBL-Setup.exe
+            release/CraftLover-GRBL-Setup.exe.blockmap
+            release/latest.yml
+
+      - name: Publish the release
+        if: env.PUBLISH == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            release/CraftLover-GRBL-Setup.exe release/CraftLover-GRBL-Setup.exe.blockmap release/latest.yml \
+            --title "CraftLover GRBL ${GITHUB_REF_NAME#v}" \
+            --notes-file "release-notes/$GITHUB_REF_NAME.md"

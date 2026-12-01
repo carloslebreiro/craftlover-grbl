@@ -73,7 +73,7 @@ export default defineConfig({
           ],
         },
         editLink: { pattern: `${REPO}/edit/master/website/:path`, text: 'Improve this page' },
-        footer: { message: 'Free and open source under the MIT license. · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>', copyright: '© CraftLover Lab' },
+        footer: { message: 'Free and open source under the MIT license. · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/code-signing">Code signing policy</a>', copyright: '© CraftLover Lab' },
       },
     },
     vi: {
@@ -128,7 +128,7 @@ export default defineConfig({
           ],
         },
         editLink: { pattern: `${REPO}/edit/master/website/:path`, text: 'Sửa trang này' },
-        footer: { message: 'Miễn phí và mã nguồn mở theo giấy phép MIT. · <a href="/vi/privacy">Quyền riêng tư</a> · <a href="/vi/terms">Điều khoản</a>', copyright: '© CraftLover Lab' },
+        footer: { message: 'Miễn phí và mã nguồn mở theo giấy phép MIT. · <a href="/vi/privacy">Quyền riêng tư</a> · <a href="/vi/terms">Điều khoản</a> · <a href="/vi/code-signing">Chính sách ký mã</a>', copyright: '© CraftLover Lab' },
         outline: { label: 'Trên trang này' },
         docFooter: { prev: 'Trang trước', next: 'Trang sau' },
         lastUpdated: { text: 'Cập nhật' },
