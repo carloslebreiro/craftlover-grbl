@@ -21,7 +21,7 @@ import { TestGridDialog } from './TestGridDialog';
 import { migrateLegacyOrder } from '../core/layers';
 import { booleanPaths, type BoolOp } from '../core/boolean';
 import { itemWithPaths, worldPaths } from '../core/nodes';
-import { breakApart, containedIds, groupItems, openShapeIds, smallerIds, ungroupItem } from '../core/group';
+import { breakApart, containedIds, dissolveGroups, groupByOutline, groupItems, makeGroup, openShapeIds, smallerIds, ungroupItem } from '../core/group';
 import { builtinPresets, normalizePresets, presetFromLayer, presetToLayer } from '../core/materials';
 import { buildTestGrid, type TestGridOptions } from '../core/testGrid';
 import { cleanScanOffsets } from '../core/scanOffset';
@@ -258,6 +258,8 @@ export function App() {
   const [testOpen, setTestOpen] = useState(false);
   const [nestOpen, setNestOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  /** The group the user double-clicked into: its members are selected one by one */
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const setSelectedId = (id: string | null) => setSelectedIds(id ? [id] : []);
   const [tool, setTool] = useState<Tool>('select');
   const [sides, setSides] = useState(6);
@@ -411,6 +413,11 @@ export function App() {
   const selSet = new Set(selectedIds);
   const selItems = items.filter((i) => selSet.has(i.id));
   const selected = selItems.length === 1 ? selItems[0] : null;
+  // Leaving an open group: once nothing of it is selected, its members are taken together again
+  const inOpenGroup = !!openGroup && selItems.some((i) => i.groupId === openGroup);
+  useEffect(() => {
+    if (openGroup && !inOpenGroup) setOpenGroup(null);
+  }, [openGroup, inOpenGroup]);
   const itemCenter = (i: Item): Pt => ({ x: i.x + i.w / 2, y: i.y + i.h / 2 });
   /** Selected objects that may be changed (locked ones stay where they are) */
   const editSet = new Set(selItems.filter((i) => !i.locked).map((i) => i.id));
@@ -731,6 +738,7 @@ export function App() {
    */
   function addSvg(fileName: string, svg: ReturnType<typeof importSvg>, kind = 'SVG') {
     const ids: string[] = [];
+    let groupsFound = 0;
     hist.commit((d) => {
       const right = d.items.reduce((m, i) => Math.max(m, itemBounds(i).maxX), 0);
       const x0 = d.items.length && right + 5 + svg.w <= machine.bedW ? right + 5 : 10;
@@ -753,9 +761,8 @@ export function App() {
         newLayers.push(withColorDefault(l, true));
         return l.id;
       };
-      const newItems: Item[] = svg.groups.map((gr) => {
+      const byColor: Item[] = svg.groups.map((gr) => {
         const id = uid();
-        ids.push(id);
         return {
           id,
           name: svg.groups.length > 1 ? `${fileName} · ${gr.color}` : fileName,
@@ -771,6 +778,11 @@ export function App() {
           copies: COPIES_1,
         };
       });
+      // Each outline with the engraving inside it becomes a group (one object per layer in it)
+      const grouped = groupByOutline(byColor);
+      groupsFound = grouped.groups;
+      const newItems = grouped.items;
+      ids.push(...newItems.map((i) => i.id));
       // Engraving runs before cutting (a part cut free may shift): new fill layers go in front of
       // the first cut/score layer, new cut/score layers at the end
       const fills = newLayers.filter((l) => l.mode === 'fill');
@@ -781,6 +793,7 @@ export function App() {
       return { items: [...d.items, ...newItems], layers };
     });
     setSelectedIds(ids);
+    if (groupsFound) g.push(t('imp.grouped', { n: groupsFound }));
   }
 
   // ---------- Editing ----------
@@ -938,6 +951,12 @@ export function App() {
    * the holes inside it), each its own object on the same layer, at the same place.
    */
   function ungroupSelected() {
+    // Objects in a group: dissolve the group (the objects stay as they are)
+    if (dissolveGroups(items, selSet)) {
+      setItems((a) => dissolveGroups(a, selSet) ?? a);
+      setOpenGroup(null);
+      return g.push(t('group.dissolved'));
+    }
     const split = new Map<string, Item[]>();
     for (const it of selItems) {
       const parts = ungroupItem(it);
@@ -951,12 +970,19 @@ export function App() {
     g.push(t('group.ungrouped', { n }));
   }
 
+  /** Group the selected objects: they are selected and moved together, each keeps its layer. */
+  function groupSelected() {
+    if (!makeGroup(items, selSet)) return;
+    setItems((a) => makeGroup(a, selSet) ?? a);
+    setOpenGroup(null);
+  }
+
   /**
-   * Group the selected vector objects: one group per layer (each layer keeps its own
+   * Combine the selected vector objects into one shape per layer (each layer keeps its own
    * settings), e.g. window-select one bookmark → its engraving and its outline become two
    * objects instead of hundreds of small ones.
    */
-  function groupSelected() {
+  function combineSelected() {
     const vec = items.filter((i) => selSet.has(i.id) && i.kind === 'vector');
     const byLayer = new Map<string, Item[]>();
     for (const i of vec) byLayer.set(i.layerId, [...(byLayer.get(i.layerId) ?? []), i]);
@@ -2177,6 +2203,7 @@ export function App() {
       items: () => [
         { label: t('menu.group'), shortcut: 'Ctrl+G', action: groupSelected, disabled: selItems.length < 2 },
         { label: t('menu.ungroup'), shortcut: 'Ctrl+U', action: ungroupSelected, disabled: !hasSel },
+        { label: t('menu.combine'), action: combineSelected, disabled: selItems.length < 2 },
         { label: t('brk.menu'), shortcut: 'Alt+B', action: breakApartSelected, disabled: !hasSel },
         { sep: true },
         { label: t('prop.flipH'), shortcut: 'Ctrl+Shift+H', action: () => applyTransform(0, true, false), disabled: !hasSel },
@@ -2332,6 +2359,7 @@ export function App() {
           { sep: true },
           { label: t('menu.group'), shortcut: 'Ctrl+G', action: groupSelected, disabled: selItems.length < 2 },
           { label: t('menu.ungroup'), shortcut: 'Ctrl+U', action: ungroupSelected },
+          { label: t('menu.combine'), action: combineSelected, disabled: selItems.length < 2 },
           { label: t('prop.flipH'), shortcut: 'Ctrl+Shift+H', action: () => applyTransform(0, true, false) },
           { label: t('prop.flipV'), shortcut: 'Ctrl+Shift+V', action: () => applyTransform(0, false, true) },
           { label: t('menu.centerBed'), action: centerOnBed },
@@ -2577,6 +2605,8 @@ export function App() {
             wireframe={wireframe}
             activeLayer={activeLayer}
             onSelect={setSelectedIds}
+            openGroup={openGroup}
+            onOpenGroup={setOpenGroup}
             onBeginEdit={hist.checkpoint}
             onLive={liveItems}
             onCommit={setItems}

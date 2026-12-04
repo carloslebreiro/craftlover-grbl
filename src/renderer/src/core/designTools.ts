@@ -1,3 +1,4 @@
+import { freshGroups } from './group';
 import ClipperLib from 'clipper-lib';
 import type { Item, Polyline, Pt } from './types';
 import { uid } from './geometry';
@@ -144,7 +145,7 @@ export function gridArray(sel: Item[], b: { w: number; h: number }, cols: number
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++) {
       if (!r && !c) continue;
-      for (const it of sel) out.push({ ...it, id: uid(), x: it.x + c * (b.w + gapX), y: it.y + r * (b.h + gapY) });
+      out.push(...freshGroups(sel.map((it) => ({ ...it, id: uid(), x: it.x + c * (b.w + gapX), y: it.y + r * (b.h + gapY) }))));
     }
   return out;
 }
@@ -161,7 +162,7 @@ export function circularArray(sel: Item[], count: number, sweep: number, center:
   const step = count > 1 ? sweep / (full ? count : count - 1) : 0;
   for (let k = 1; k < count; k++) {
     const a = step * k;
-    const copies = sel.map((it) => ({ ...it, id: uid() }));
+    const copies = freshGroups(sel.map((it) => ({ ...it, id: uid() })));
     if (rotate) out.push(...rotateCopy(copies, a, center));
     else {
       const t = (a * Math.PI) / 180;

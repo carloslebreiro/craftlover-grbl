@@ -1,7 +1,7 @@
 import type { Bounds, Item, Polyline, Pt } from './types';
 import { copyOffsets, itemBounds, pathsBounds, uid } from './geometry';
 import { isClosedPath, itemWithPaths, worldPaths } from './nodes';
-import { groupItems, splitParts } from './group';
+import { freshGroups, groupItems, splitParts } from './group';
 import { placePoint, type NestInput, type NestResult } from './nest';
 
 /** What the user picks in the nesting dialog. */
@@ -145,6 +145,21 @@ export function buildNestPlan(all: Item[], selectedIds: Set<string>, o: NestOpti
     for (let k = 0; k < 1000 && parent.has(r); k++) r = parent.get(r)!;
     return r;
   };
+  // A group moves as one part: the roots of its members hang on its biggest root
+  const merged = new Map<number, number[]>();
+  const byGroup = new Map<string, Set<number>>();
+  info.forEach((x, i) => {
+    const g = x.it.groupId;
+    if (!g) return;
+    if (!byGroup.has(g)) byGroup.set(g, new Set());
+    byGroup.get(g)!.add(root(i));
+  });
+  for (const rs of byGroup.values()) {
+    if (rs.size < 2) continue;
+    const list = [...rs].sort((a, b) => info[b].area - info[a].area);
+    for (const r of list.slice(1)) parent.set(r, list[0]);
+    merged.set(list[0], list.slice(1));
+  }
   const groups = new Map<number, number[]>();
   info.forEach((_, i) => {
     const r = root(i);
@@ -158,7 +173,7 @@ export function buildNestPlan(all: Item[], selectedIds: Set<string>, o: NestOpti
     const items = [info[r], ...members.filter((m) => m !== r).map((m) => info[m])];
     clusters.push({ items: items.map((x) => x.it), from: new Map(items.map((x) => [x.it.id, from.get(x.it.id)!])) });
     // The part's outline is its root object's (children lie inside it); pictures cannot rotate
-    shapes.push({ polys: info[r].outl, rotatable: o.rotateStep > 0 && items.every((x) => x.it.kind === 'vector') });
+    shapes.push({ polys: [...info[r].outl, ...(merged.get(r) ?? []).flatMap((m) => info[m].outl)], rotatable: o.rotateStep > 0 && items.every((x) => x.it.kind === 'vector') });
   }
 
   const replaced = new Set(sel.filter((i) => i.id !== containerId).map((i) => i.id));
@@ -213,7 +228,8 @@ export function applyNestResult(all: Item[], plan: NestPlan, r: NestResult): { i
     const cl = plan.clusters[p.shape];
     const first = !seen.has(p.shape);
     seen.add(p.shape);
-    const moved = cl.items.map((it) => moveItem(first ? it : { ...it, id: uid() }, p));
+    // Copies (fill mode) get groups of their own
+    const moved = (first ? cl.items : freshGroups(cl.items.map((it) => ({ ...it, id: uid() })))).map((it) => moveItem(it, p));
     out.push(...regroup(cl, moved));
   }
   // Not placed: stacked to the right of the area, so they do not overlap the layout

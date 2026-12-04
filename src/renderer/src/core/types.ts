@@ -163,6 +163,9 @@ export interface Item {
   copies: Copies;
   /** Per-object settings that replace the layer's (used by material-test cells) */
   override?: LayerOverride;
+  /** Group: objects with the same id are selected, moved and transformed together; each
+   *  keeps its own layer (e.g. an engraving and the outline cut around it) */
+  groupId?: string;
   /** Locked: can be selected, but not moved, resized, rotated or deleted */
   locked?: boolean;
   /** Cut order inside its layer: lower numbers run first (default 0) */

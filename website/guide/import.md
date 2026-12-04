@@ -4,7 +4,7 @@ Use **File → Import…** (Ctrl+I), or drag files from Explorer onto the window
 
 | Format | What you get |
 |---|---|
-| SVG | Vector paths at their real size (mm, in, pt or px units). Each stroke or fill colour becomes its own layer. Text in an SVG must be converted to paths first (*Object to Path* in Inkscape). |
+| SVG | Vector paths at their real size (mm, in, pt or px units). Each stroke or fill colour becomes its own layer. A sheet of several parts is split up: each outline and the engraving inside it become a group, so every part moves as one piece. Text in an SVG must be converted to paths first (*Object to Path* in Inkscape). |
 | DXF | Lines, polylines (with arcs), circles, arcs, ellipses, splines and blocks. Units are read from the file (`$INSUNITS`) and converted to mm. Loose lines that touch are joined into closed shapes. Each DXF colour becomes a layer. Text and hatches are skipped and listed in the console. |
 | PDF, AI | Vector paths you can cut. Pure white shapes (page backgrounds) are left out. If a page also has live text or pictures, an image copy is added for engraving. |
 | EPS | Converted to PDF with Ghostscript (install the 64-bit version), then handled like a PDF. |
@@ -31,7 +31,7 @@ Tracing can leave tiny specks. **Edit → Select shapes smaller than…** select
 | **Arrange → Close open paths** | Joins line ends that almost touch, so shapes can be filled or cut cleanly. |
 | **Arrange → Delete duplicates** | Removes lines that lie exactly on top of each other (common in DXF files), so they are not cut twice. |
 | **Edit → Select open shapes** | Finds lines that are not closed, which cannot be filled. |
-| **Arrange → Ungroup** (Ctrl+U) | Splits an object into its separate shapes. |
+| **Arrange → Ungroup** (Ctrl+U) | Dissolves a group; an object that is not in a group is split into its separate shapes. |
 | **Arrange → Break apart** (Alt+B) | Makes every single outline its own object, holes included. |
 
 ## Exporting

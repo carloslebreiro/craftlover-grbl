@@ -217,7 +217,7 @@ export const es: Record<Key, string> = {
   // Workspace
   'ws.fit': 'Ajustar',
   'ws.fitTip': 'Mostrar toda la cama',
-  'hint.select': 'Clic: seleccionar · Shift/Ctrl+clic: añadir/quitar · Arrastrar izq.→der.: selección por ventana, der.→izq.: por cruce · Arrastrar con botón derecho/central o Space+arrastrar: desplazar',
+  'hint.select': 'Clic: seleccionar · Doble clic en un grupo: elegir un objeto · Shift/Ctrl+clic: añadir/quitar · Arrastrar izq.→der.: selección por ventana, der.→izq.: por cruce · Arrastrar con botón derecho/central o Space+arrastrar: desplazar',
   'hint.line': 'Clic para añadir puntos · Doble clic o Enter: terminar · Clic en el primer punto: cerrar · Shift: pasos de 15° · Backspace: quitar punto · Esc: cancelar',
   'hint.rect': 'Arrastra para dibujar · Shift: cuadrado · Ctrl: desde el centro · Alt: sin ajuste a la cuadrícula',
   'hint.ellipse': 'Arrastra para dibujar · Shift: círculo · Ctrl: desde el centro · Alt: sin ajuste a la cuadrícula',
@@ -420,9 +420,12 @@ export const es: Record<Key, string> = {
   'stop.notConfirmed': 'El controlador no confirmó DETENER: todos los comandos siguen bloqueados. Revisa la máquina (alimentación, cable, láser apagado) y luego desconecta y vuelve a conectar.',
 
   // Group / ungroup
-  'group.groupTip': 'Agrupar (Ctrl+G): unir los objetos seleccionados en un objeto por capa',
-  'group.ungroupTip': 'Desagrupar (Ctrl+Shift+G): dividir el objeto seleccionado en sus formas para moverlas o editarlas por separado',
+  'group.groupTip': 'Agrupar (Ctrl+G): los objetos seleccionados se seleccionan y mueven juntos; cada uno conserva su capa. Doble clic en un grupo para elegir un objeto dentro',
+  'group.ungroupTip': 'Desagrupar (Ctrl+Shift+G): deshace el grupo; un objeto que no está en un grupo se divide en sus formas separadas',
   'group.name': 'Grupo de {n}',
+  'imp.grouped': '{n} piezas encontradas: cada contorno y el grabado de su interior forman un grupo (doble clic para elegir un objeto)',
+  'group.dissolved': 'Grupo deshecho',
+  'menu.combine': 'Combinar en una forma',
   'group.ungrouped': 'Desagrupado en {n} objetos',
   'group.nothingToUngroup': 'Nada que desagrupar: el objeto seleccionado es una sola forma',
   'group.manyParts': 'Esto crea {n} objetos separados, lo que puede ralentizar el editor. ¿Continuar?',

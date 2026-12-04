@@ -200,7 +200,7 @@ export const vi: Record<Key, string> = {
 
   'ws.fit': 'Vừa khung',
   'ws.fitTip': 'Xem toàn bộ bàn máy',
-  'hint.select': 'Nhấp: chọn · Shift/Ctrl+nhấp: thêm bớt · Kéo trái→phải: chọn trọn, phải→trái: chọn chạm · Chuột phải/giữa hoặc Space+kéo: cuộn',
+  'hint.select': 'Nhấp: chọn · Nhấp đúp vào nhóm: chọn riêng một đối tượng · Shift/Ctrl+nhấp: thêm bớt · Kéo trái→phải: chọn trọn, phải→trái: chọn chạm · Chuột phải/giữa hoặc Space+kéo: cuộn',
   'hint.line': 'Nhấp để thêm điểm · Nhấp đúp hoặc Enter: kết thúc · Nhấp điểm đầu: khép kín · Shift: góc 15° · Backspace: xóa điểm · Esc: hủy',
   'hint.rect': 'Kéo để vẽ · Shift: hình vuông · Ctrl: vẽ từ tâm · Alt: tắt bắt dính lưới',
   'hint.ellipse': 'Kéo để vẽ · Shift: hình tròn · Ctrl: vẽ từ tâm · Alt: tắt bắt dính lưới',
@@ -402,9 +402,12 @@ export const vi: Record<Key, string> = {
   'stop.notConfirmed': 'Bo điều khiển chưa xác nhận đã DỪNG: mọi lệnh vẫn bị khóa. Kiểm tra máy (nguồn, cáp, laser đã tắt) rồi bấm Ngắt kết nối và Kết nối lại.',
 
   // Group / ungroup
-  'group.groupTip': 'Nhóm (Ctrl+G): gộp các đối tượng đang chọn thành một đối tượng cho mỗi layer',
-  'group.ungroupTip': 'Rã nhóm (Ctrl+Shift+G): tách đối tượng đang chọn thành từng hình riêng để di chuyển hoặc chỉnh sửa',
+  'group.groupTip': 'Nhóm (Ctrl+G): các đối tượng đang chọn được chọn và di chuyển cùng nhau, mỗi đối tượng giữ layer của nó. Nhấp đúp vào nhóm để chọn riêng một đối tượng bên trong',
+  'group.ungroupTip': 'Rã nhóm (Ctrl+Shift+G): bỏ nhóm; đối tượng không nằm trong nhóm thì được tách thành từng hình riêng',
   'group.name': 'Nhóm {n} đối tượng',
+  'imp.grouped': 'Tìm thấy {n} món: mỗi viền và phần khắc bên trong nó là một nhóm (nhấp đúp để chọn riêng một đối tượng)',
+  'group.dissolved': 'Đã bỏ nhóm',
+  'menu.combine': 'Gộp thành một hình',
   'group.ungrouped': 'Đã rã nhóm thành {n} đối tượng',
   'group.nothingToUngroup': 'Không có gì để rã nhóm: đối tượng đang chọn chỉ là một hình',
   'group.manyParts': 'Thao tác này tạo ra {n} đối tượng riêng, có thể làm phần mềm chậm. Tiếp tục?',

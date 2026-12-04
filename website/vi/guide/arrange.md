@@ -11,7 +11,9 @@
 
 | Lệnh | Tác dụng |
 |---|---|
-| Nhóm (Ctrl+G) / Rã nhóm (Ctrl+U) | Ghép các hình để di chuyển cùng nhau, hoặc tách ra lại. |
+| Nhóm (Ctrl+G) | Các đối tượng trong nhóm được chọn và di chuyển cùng nhau; mỗi đối tượng giữ layer của nó, nên phần khắc và viền cắt bao quanh có thể chung một nhóm. Nhấp đúp vào nhóm để chọn riêng một đối tượng bên trong. |
+| Rã nhóm (Ctrl+U) | Bỏ nhóm. Đối tượng không nằm trong nhóm thì được tách thành từng hình riêng. |
+| Gộp thành một hình | Gộp các đối tượng đang chọn thành một đối tượng cho mỗi layer. |
 | Gộp (hàn) | Gộp các hình chồng nhau thành một đường viền. |
 | Trừ | Khoét các hình khác ra khỏi hình được chọn đầu tiên. |
 | Giao | Chỉ giữ phần mà mọi hình đã chọn cùng chồng lên. |

@@ -4,7 +4,7 @@ Dùng **File → Nhập file…** (Ctrl+I), hoặc kéo file từ Explorer thả
 
 | Định dạng | Kết quả |
 |---|---|
-| SVG | Đường vector đúng kích thước thật (theo đơn vị mm, in, pt hoặc px). Mỗi màu nét hoặc màu tô thành một lớp riêng. Chữ trong SVG phải chuyển thành đường trước (*Object to Path* trong Inkscape). |
+| SVG | Đường vector đúng kích thước thật (theo đơn vị mm, in, pt hoặc px). Mỗi màu nét hoặc màu tô thành một lớp riêng. File có nhiều món được tách ra: mỗi viền và phần khắc bên trong nó thành một nhóm, nên mỗi món di chuyển như một khối. Chữ trong SVG phải chuyển thành đường trước (*Object to Path* trong Inkscape). |
 | DXF | Line, polyline (có cung), circle, arc, ellipse, spline và block. Đơn vị đọc từ file (`$INSUNITS`) và đổi sang mm. Các đoạn thẳng rời chạm nhau được nối thành hình kín. Mỗi màu DXF thành một lớp. Chữ và hatch bị bỏ qua và được liệt kê trong console. |
 | PDF, AI | Đường vector để cắt. Các hình trắng hoàn toàn (nền trang) bị bỏ. Nếu trang có chữ hoặc ảnh, app thêm một bản ảnh để khắc. |
 | EPS | Chuyển sang PDF bằng Ghostscript (cài bản 64-bit), rồi xử lý như PDF. |
@@ -31,7 +31,7 @@ Dò viền có thể để lại các chấm nhỏ. **Sửa → Chọn hình nh�
 | **Sắp xếp → Nối đường hở** | Nối các đầu đường gần chạm nhau, để hình tô hoặc cắt được gọn. |
 | **Sắp xếp → Xóa nét trùng** | Xóa các nét nằm chồng khít lên nhau (hay gặp ở file DXF), để không bị cắt hai lần. |
 | **Sửa → Chọn nét hở** | Tìm các đường chưa khép kín, loại không tô được. |
-| **Sắp xếp → Rã nhóm** (Ctrl+U) | Tách một đối tượng thành các hình riêng. |
+| **Sắp xếp → Rã nhóm** (Ctrl+U) | Bỏ nhóm; đối tượng không nằm trong nhóm thì được tách thành các hình riêng. |
 | **Sắp xếp → Tách rời** (Alt+B) | Mỗi đường viền thành một đối tượng riêng, kể cả các lỗ. |
 
 ## Xuất file

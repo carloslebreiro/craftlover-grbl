@@ -217,7 +217,7 @@ export const de: Record<Key, string> = {
   // Workspace
   'ws.fit': 'Einpassen',
   'ws.fitTip': 'Ganzes Bett anzeigen',
-  'hint.select': 'Klick: auswählen · Shift/Ctrl+Klick: hinzufügen/entfernen · Ziehen links→rechts: Fensterauswahl, rechts→links: Kreuzauswahl · Rechts-/Mitteltaste ziehen oder Leertaste+Ziehen: verschieben',
+  'hint.select': 'Klick: auswählen · Doppelklick auf eine Gruppe: ein Objekt darin wählen · Shift/Ctrl+Klick: hinzufügen/entfernen · Ziehen links→rechts: Fensterauswahl, rechts→links: Kreuzauswahl · Rechts-/Mitteltaste ziehen oder Leertaste+Ziehen: verschieben',
   'hint.line': 'Klicken, um Punkte zu setzen · Doppelklick oder Enter: fertig · Ersten Punkt anklicken: schließen · Shift: 15°-Schritte · Backspace: Punkt entfernen · Esc: abbrechen',
   'hint.rect': 'Ziehen zum Zeichnen · Shift: Quadrat · Ctrl: von der Mitte · Alt: kein Rasterfang',
   'hint.ellipse': 'Ziehen zum Zeichnen · Shift: Kreis · Ctrl: von der Mitte · Alt: kein Rasterfang',
@@ -420,9 +420,12 @@ export const de: Record<Key, string> = {
   'stop.notConfirmed': 'STOPP wurde vom Controller nicht bestätigt: Alle Befehle bleiben gesperrt. Prüfen Sie die Maschine (Strom, Kabel, Laser aus), dann trennen und erneut verbinden.',
 
   // Group / ungroup
-  'group.groupTip': 'Gruppieren (Ctrl+G): ausgewählte Objekte zu einem Objekt je Ebene zusammenfassen',
-  'group.ungroupTip': 'Gruppierung aufheben (Ctrl+Shift+G): ausgewähltes Objekt in seine einzelnen Formen zerlegen, damit jede verschoben oder bearbeitet werden kann',
+  'group.groupTip': 'Gruppieren (Strg+G): die gewählten Objekte werden zusammen ausgewählt und bewegt; jedes behält seine Ebene. Doppelklick auf eine Gruppe wählt ein einzelnes Objekt darin',
+  'group.ungroupTip': 'Gruppierung aufheben (Strg+Umschalt+G): löst die Gruppe auf; ein Objekt ohne Gruppe wird in seine einzelnen Formen zerlegt',
   'group.name': 'Gruppe aus {n}',
+  'imp.grouped': '{n} Teile gefunden: jeder Umriss und die Gravur darin bilden eine Gruppe (Doppelklick wählt ein einzelnes Objekt)',
+  'group.dissolved': 'Gruppe aufgelöst',
+  'menu.combine': 'Zu einer Form vereinen',
   'group.ungrouped': 'In {n} Objekte aufgeteilt',
   'group.nothingToUngroup': 'Nichts aufzuheben: Das ausgewählte Objekt ist eine einzelne Form',
   'group.manyParts': 'Dies erzeugt {n} einzelne Objekte, was den Editor verlangsamen kann. Fortfahren?',

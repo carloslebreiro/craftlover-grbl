@@ -1,3 +1,4 @@
+import { freshGroups } from '../core/group';
 import type { Anchor, Bounds, Item, Pt } from '../core/types';
 import { anchorPoint, emptyBounds, placedPaths, union, uid } from '../core/geometry';
 import { transformItem } from '../core/transform';
@@ -98,7 +99,7 @@ export function distributeItems(items: Item[], ids: Set<string>, axis: 'x' | 'y'
 }
 
 export function cloneItems(src: Item[], dx: number, dy: number): Item[] {
-  return src.map((i) => ({ ...i, id: uid(), x: i.x + dx, y: i.y + dy }));
+  return freshGroups(src.map((i) => ({ ...i, id: uid(), x: i.x + dx, y: i.y + dy })));
 }
 
 /** Reference point of the selection box for one of the 9 anchors. */

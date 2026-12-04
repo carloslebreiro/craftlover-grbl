@@ -6,6 +6,7 @@ import { regularPolygonBox, shapePaths } from '../core/shapes';
 import { hitItem, itemTouchesRect, moveItems, rotateItems, scaleItems, selBounds } from './designOps';
 import { deleteNode, hitNode, hitSegment, insertNode, itemWithPaths, moveNode, nodeCount, worldPaths, type NodeRef } from '../core/nodes';
 import { trimPath } from '../core/cutPaths';
+import { withGroupMates } from '../core/group';
 import { t, type Key } from '../i18n';
 
 /** 'goto': the next click on the bed moves the laser head there */
@@ -29,6 +30,9 @@ interface Props {
   wireframe?: boolean;
   activeLayer: Layer | undefined;
   onSelect: (ids: string[]) => void;
+  /** The group double-clicked into (its members are picked one by one), and how to open one */
+  openGroup?: string | null;
+  onOpenGroup?: (groupId: string | null) => void;
   /** Record an undo step before a drag starts */
   onBeginEdit: () => void;
   /** Live update while dragging (no history) */
@@ -390,6 +394,20 @@ export function Workspace(p: Props) {
       });
     }
 
+    // Open group (double-clicked into): a faint box around all its members
+    if (p.openGroup) {
+      const gb = selBounds(p.items.filter((i) => i.groupId === p.openGroup));
+      if (!isEmpty(gb)) {
+        const [x0, y0] = toS(gb.minX, gb.maxY);
+        const [x1, y1] = toS(gb.maxX, gb.minY);
+        ctx.strokeStyle = 'rgba(47,124,246,0.45)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 3]);
+        ctx.strokeRect(x0 - 4.5, y0 - 4.5, x1 - x0 + 9, y1 - y0 + 9);
+        ctx.setLineDash([]);
+      }
+    }
+
     // Selection box + handles
     if (sb && !overlay.rotate && p.tool !== 'node') {
       const [x0, y0] = toS(sb.minX, sb.maxY);
@@ -594,7 +612,7 @@ export function Workspace(p: Props) {
       ctx.stroke();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.items, p.layers, p.selectedIds, p.preview, p.jobFrame, p.laserPos, p.userOrigin, p.bedW, p.bedH, view, size, tick, overlay, pen, cursor && p.tool === 'line' ? cursor : null, p.tool, node, snapMark, p.wireframe]);
+  }, [p.items, p.layers, p.selectedIds, p.preview, p.jobFrame, p.laserPos, p.userOrigin, p.bedW, p.bedH, view, size, tick, overlay, pen, cursor && p.tool === 'line' ? cursor : null, p.tool, node, snapMark, p.wireframe, p.openGroup]);
 
   // ---------- Mouse ----------
   const local = (e: React.MouseEvent) => {
@@ -778,18 +796,26 @@ export function Workspace(p: Props) {
 
     const hit = topHit(m);
     if (hit && e.detail >= 2 && !e.shiftKey && !e.ctrlKey) {
+      // Double-click on a group: step into it and pick this one object; once inside, edit it
+      if (hit.groupId && hit.groupId !== p.openGroup) {
+        p.onOpenGroup?.(hit.groupId);
+        p.onSelect([hit.id]);
+        return;
+      }
       p.onSelect([hit.id]);
       p.onEditItem(hit);
       return;
     }
     if (hit) {
+      const mates = withGroupMates(p.items, [hit.id], p.openGroup);
       if (e.shiftKey || e.ctrlKey) {
-        // Shift/Ctrl + click: add to / remove from the selection
-        p.onSelect(selSet.has(hit.id) ? p.selectedIds.filter((i) => i !== hit.id) : [...p.selectedIds, hit.id]);
+        // Shift/Ctrl + click: add to / remove from the selection (a whole group at once)
+        const gone = new Set(mates);
+        p.onSelect(selSet.has(hit.id) ? p.selectedIds.filter((i) => !gone.has(i)) : [...new Set([...p.selectedIds, ...mates])]);
         return;
       }
-      const ids = unlocked(selSet.has(hit.id) ? selSet : new Set([hit.id]));
-      if (!selSet.has(hit.id)) p.onSelect([hit.id]);
+      const ids = unlocked(selSet.has(hit.id) ? selSet : new Set(mates));
+      if (!selSet.has(hit.id)) p.onSelect(mates);
       if (ids.size) drag.current = { kind: 'move', base: p.items, ids, start: objSnap(m, e)?.p ?? m, moved: false };
       return;
     }
@@ -923,7 +949,7 @@ export function Workspace(p: Props) {
     const m = toMM(sx, sy);
     if (d.kind === 'pan' && d.right && !d.moved) {
       const hit = p.tool === 'select' ? topHit(m) : null;
-      if (hit && !selSet.has(hit.id)) p.onSelect([hit.id]);
+      if (hit && !selSet.has(hit.id)) p.onSelect(withGroupMates(p.items, [hit.id], p.openGroup));
       p.onContextMenu?.(e.clientX, e.clientY, hit?.id ?? null);
       return;
     }
@@ -945,7 +971,9 @@ export function Workspace(p: Props) {
           crossing ? itemTouchesRect(it, r) : it.x >= r.minX && it.x + it.w <= r.maxX && it.y >= r.minY && it.y + it.h <= r.maxY,
         )
         .map((i) => i.id);
-      p.onSelect(d.additive ? [...new Set([...p.selectedIds, ...hits])] : hits);
+      // A box that catches part of a group takes the whole group
+      const all = withGroupMates(p.items, hits, p.openGroup);
+      p.onSelect(d.additive ? [...new Set([...p.selectedIds, ...all])] : all);
     } else if (d.kind === 'draw') {
       setOverlay({});
       const q = drawPt(m, e);

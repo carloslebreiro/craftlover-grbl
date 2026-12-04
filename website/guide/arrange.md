@@ -11,7 +11,9 @@
 
 | Command | What it does |
 |---|---|
-| Group (Ctrl+G) / Ungroup (Ctrl+U) | Join objects so they move together, or split them again. |
+| Group (Ctrl+G) | Objects of the group are selected and moved together; each keeps its own layer, so an engraving and the outline cut around it can be one group. Double-click the group to pick one object inside it. |
+| Ungroup (Ctrl+U) | Dissolves the group. An object that is not in a group is split into its separate shapes. |
+| Combine into one shape | Merges the selected objects into one object per layer. |
 | Union (weld) | Merge overlapping shapes into one outline. |
 | Subtract | Cut the other shapes out of the first one you selected. |
 | Intersect | Keep only the area all selected shapes share. |

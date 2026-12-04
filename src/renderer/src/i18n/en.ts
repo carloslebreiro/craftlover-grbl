@@ -215,7 +215,7 @@ export const en = {
   // Workspace
   'ws.fit': 'Fit',
   'ws.fitTip': 'Show the whole bed',
-  'hint.select': 'Click: select · Shift/Ctrl+click: add/remove · Drag left→right: window select, right→left: crossing select · Right/middle drag or Space+drag: pan',
+  'hint.select': 'Click: select · Double-click a group: pick one object in it · Shift/Ctrl+click: add/remove · Drag left→right: window select, right→left: crossing select · Right/middle drag or Space+drag: pan',
   'hint.line': 'Click to add points · Double-click or Enter: finish · Click the first point: close · Shift: 15° steps · Backspace: remove point · Esc: cancel',
   'hint.rect': 'Drag to draw · Shift: square · Ctrl: from center · Alt: no grid snap',
   'hint.ellipse': 'Drag to draw · Shift: circle · Ctrl: from center · Alt: no grid snap',
@@ -418,9 +418,12 @@ export const en = {
   'stop.notConfirmed': 'STOP was not confirmed by the controller: all commands stay locked. Check the machine (power, cable, laser off), then Disconnect and Connect again.',
 
   // Group / ungroup
-  'group.groupTip': 'Group (Ctrl+G): join the selected objects into one object per layer',
-  'group.ungroupTip': 'Ungroup (Ctrl+Shift+G): split the selected object into its separate shapes so each can be moved or edited',
+  'group.groupTip': 'Group (Ctrl+G): the selected objects are selected and moved together; each keeps its own layer. Double-click a group to pick one object inside it',
+  'group.ungroupTip': 'Ungroup (Ctrl+Shift+G): dissolve the group; an object that is not in a group is split into its separate shapes',
   'group.name': 'Group of {n}',
+  'imp.grouped': '{n} parts found: each outline and the engraving inside it form a group (double-click to pick one object)',
+  'group.dissolved': 'Group dissolved',
+  'menu.combine': 'Combine into one shape',
   'group.ungrouped': 'Ungrouped into {n} objects',
   'group.nothingToUngroup': 'Nothing to ungroup: the selected object is a single shape',
   'group.manyParts': 'This makes {n} separate objects, which can slow the editor down. Continue?',
