@@ -699,6 +699,8 @@ export const es: Record<Key, string> = {
   'lp.angleTip': 'Dirección de las líneas de relleno (0 = a lo largo de X, 45 = diagonal)',
   'lp.cross': 'Rayado cruzado',
   'lp.crossTip': 'Una segunda pasada a 90° de la primera: relleno más oscuro y uniforme',
+  'lp.smart': 'Dirección de barrido inteligente',
+  'lp.smartTip': 'Las formas huecas y finas (marcos, anillos, contornos de estrellas y hexágonos, formas altas y estrechas) se dividen en partes, cada una grabada a lo largo de X o de Y, lo que sea más rápido. Solo con ángulo 0 y sin rayado cruzado.',
   'lp.negative': 'Negativo',
   'lp.negativeTip': 'Grabar las partes claras en lugar de las oscuras (p. ej. en pizarra oscura o aluminio anodizado)',
   'lp.brightness': 'Brillo',

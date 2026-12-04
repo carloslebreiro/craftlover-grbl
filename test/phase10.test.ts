@@ -125,8 +125,9 @@ describe('engraving options', () => {
     expect(j).not.toContain('M4 S0');
   });
   it('fast whitespace crosses the blank stretch with G0', () => {
-    const slow = generateJob([sq], [L], M, OPT, { rasterize: fake });
-    const fast = generateJob([sq], [{ ...L, fastWhitespace: true }], M, OPT, { rasterize: fake });
+    // Smart scan off: it would scan the two blocks as separate cells
+    const slow = generateJob([sq], [{ ...L, smartScan: false }], M, OPT, { rasterize: fake });
+    const fast = generateJob([sq], [{ ...L, smartScan: false, fastWhitespace: true }], M, OPT, { rasterize: fake });
     const g0 = (ls: string[]) => ls.filter((l) => l.startsWith('G0'));
     expect(g0(fast.lines).length).toBe(g0(slow.lines).length + 1);
     // Rapid from just past the first block (15 + overscan) to just before the second (105 − overscan)

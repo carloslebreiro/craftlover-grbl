@@ -61,6 +61,9 @@ export interface Layer {
   scanAngle?: number;
   /** Fill mode: a second pass at 90° to the first */
   crossHatch?: boolean;
+  /** Fill mode, scan angle 0: split hollow and thin shapes into parts scanned along X or Y,
+   *  whichever is faster (default on; false = always along X) */
+  smartScan?: boolean;
   /** Image mode: engrave the light parts instead of the dark ones */
   negative?: boolean;
   /** Image mode adjustments: brightness and contrast −100..100, gamma 0.2..5 (1 = unchanged) */

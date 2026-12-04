@@ -697,6 +697,8 @@ export const en = {
   'lp.angleTip': 'Direction of the fill lines (0 = along X, 45 = diagonal)',
   'lp.cross': 'Cross-hatch',
   'lp.crossTip': 'A second pass at 90° to the first: darker, more even fill',
+  'lp.smart': 'Smart scan direction',
+  'lp.smartTip': 'Hollow and thin shapes (frames, rings, outlines of stars and hexagons, tall narrow shapes) are split into parts, each engraved along X or Y, whichever is faster. Only with scan angle 0 and no cross-hatch.',
   'lp.negative': 'Negative',
   'lp.negativeTip': 'Engrave the light parts instead of the dark ones (e.g. on dark slate or anodised aluminium)',
   'lp.brightness': 'Brightness',

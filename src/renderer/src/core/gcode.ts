@@ -7,6 +7,7 @@ import { kerfOffset } from './kerf';
 import { scanOffsetFor } from './scanOffset';
 import { addTabs, isClosed } from './designTools';
 import { leadAndOvercut, perforate } from './cutPaths';
+import { orderCells, planScan, type ScanCell } from './scanPlan';
 
 const f = (n: number) => {
   const s = n.toFixed(3);
@@ -193,7 +194,16 @@ export function generateJob(
           for (const it of scanItems) {
             if (Math.abs(a % 360) < 1e-9 || it.kind !== 'vector' || !it.paths) {
               const r = raster(it, layer);
-              for (const o of copyOffsets(it)) rasterGcode(r, { x: o.x + off.x, y: o.y + off.y }, layer);
+              // Smart direction: hollow and thin shapes are split into cells scanned along X or Y
+              const plan =
+                layer.mode === 'fill' && it.kind === 'vector' && layer.smartScan !== false && !layer.crossHatch
+                  ? planScan(r, (v) => S(layer, v) > 0, layer.overscan)
+                  : null;
+              for (const o of copyOffsets(it)) {
+                const at = { x: o.x + off.x, y: o.y + off.y };
+                if (plan) cellsGcode(r, plan, at, layer);
+                else rasterGcode(r, at, layer);
+              }
               continue;
             }
             // Rasterize the object turned by −a, then turn every scan line back by +a
@@ -268,6 +278,37 @@ export function generateJob(
     }
   }
 
+  /** Scan the cells of a smart-direction plan of raster `r` placed at `o`, nearest cell first. */
+  function cellsGcode(r: Raster, plan: ScanCell[], o: Pt, layer: Layer) {
+    const from = { c: (pos.x - o.x) / r.px, r: r.rows - 1 - (pos.y - o.y) / r.py };
+    for (const cell of orderCells(plan, from)) {
+      const w = cell.c1 - cell.c0 + 1;
+      const h = cell.r1 - cell.r0 + 1;
+      // The cell's box on the bed (row r1 is its lowest row)
+      const bx = o.x + cell.c0 * r.px;
+      const by = o.y + (r.rows - 1 - cell.r1) * r.py;
+      if (!cell.vertical) {
+        rasterGcode({ cols: w, rows: h, data: cell.data, px: r.px, py: r.py }, { x: bx, y: by }, layer);
+        continue;
+      }
+      // Along Y: the cell turned by −90° (its columns become rows), scan lines turned back by +90°
+      const t = new Float32Array(w * h);
+      for (let rr = 0; rr < w; rr++) for (let k = 0; k < h; k++) t[rr * h + k] = cell.data[(h - 1 - k) * w + rr];
+      const c = { x: bx + (w * r.px) / 2, y: by + (h * r.py) / 2 };
+      rasterGcode({ cols: h, rows: w, data: t, px: r.py, py: r.px }, { x: c.x - (h * r.py) / 2, y: c.y - (w * r.px) / 2 }, layer, { c, cos: 0, sin: 1 });
+    }
+  }
+
+  /** How far the head can go from `p` in direction (dx, dy) without leaving the bed (mm). */
+  function room(p: Pt, dx: number, dy: number) {
+    let t = Infinity;
+    if (dx > 1e-9) t = Math.min(t, (m.bedW - p.x) / dx);
+    if (dx < -1e-9) t = Math.min(t, -p.x / dx);
+    if (dy > 1e-9) t = Math.min(t, (m.bedH - p.y) / dy);
+    if (dy < -1e-9) t = Math.min(t, -p.y / dy);
+    return Math.max(0, t);
+  }
+
   /**
    * Scan a raster placed at `o`. With `rot`, the raster was made from the object turned by −a
    * around `c`: every point is turned back by +a, so the scan lines run at angle a.
@@ -303,9 +344,9 @@ export function generateJob(
       const xL = ox + a * r.px;
       const xR = ox + (b + 1) * r.px;
       // Overscan is shortened at the bed edges so the head never travels past X = 0 / X = bed width
-      // (turned scan lines keep the full overscan; the travel check still covers them)
-      const ovL = rot ? layer.overscan : Math.max(0, Math.min(layer.overscan, xL));
-      const ovR = rot ? layer.overscan : Math.max(0, Math.min(layer.overscan, m.bedW - xR));
+      // (turned scan lines: along their own direction)
+      const ovL = rot ? Math.min(layer.overscan, room(W(xL, y), -rot.cos, -rot.sin)) : Math.max(0, Math.min(layer.overscan, xL));
+      const ovR = rot ? Math.min(layer.overscan, room(W(xR, y), rot.cos, rot.sin)) : Math.max(0, Math.min(layer.overscan, m.bedW - xR));
       g0(W(ltr ? xL - ovL : xR + ovR, y));
       out.push(g1(ltr ? xL : xR, y, 0, firstF ? ` F${layer.speed}` : ''));
       firstF = false;

@@ -699,6 +699,8 @@ export const de: Record<Key, string> = {
   'lp.angleTip': 'Richtung der Füllinien (0 = entlang X, 45 = diagonal)',
   'lp.cross': 'Kreuzschraffur',
   'lp.crossTip': 'Ein zweiter Durchgang im 90°-Winkel zum ersten: dunklere, gleichmäßigere Füllung',
+  'lp.smart': 'Intelligente Scanrichtung',
+  'lp.smartTip': 'Hohle und schmale Formen (Rahmen, Ringe, Umrisse von Sternen und Sechsecken, hohe schmale Formen) werden in Teile zerlegt, die jeweils entlang X oder Y graviert werden – je nachdem, was schneller ist. Nur bei Scanwinkel 0 und ohne Kreuzschraffur.',
   'lp.negative': 'Negativ',
   'lp.negativeTip': 'Helle statt dunkle Bereiche gravieren (z. B. auf dunklem Schiefer oder eloxiertem Aluminium)',
   'lp.brightness': 'Helligkeit',

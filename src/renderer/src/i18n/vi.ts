@@ -681,6 +681,8 @@ export const vi: Record<Key, string> = {
   'lp.angleTip': 'Hướng các đường tô (0 = theo trục X, 45 = chéo)',
   'lp.cross': 'Quét chéo (cross-hatch)',
   'lp.crossTip': 'Thêm một lượt vuông góc 90° với lượt đầu: tô đậm và đều hơn',
+  'lp.smart': 'Tự chọn hướng quét',
+  'lp.smartTip': 'Hình rỗng và hình mảnh (khung, vòng, viền ngôi sao, lục giác, hình cao và hẹp) được chia thành từng phần, mỗi phần khắc theo trục X hoặc Y tuỳ hướng nào nhanh hơn. Chỉ dùng khi góc quét là 0 và không quét chéo.',
   'lp.negative': 'Âm bản',
   'lp.negativeTip': 'Khắc phần sáng thay vì phần tối (vd. trên đá đen, nhôm anode)',
   'lp.brightness': 'Độ sáng',

@@ -47,6 +47,7 @@ Mỗi màu trong bản thiết kế là một lớp với thông số riêng. Ta
 | Đi quá biên (mm) | Đầu laser chạy quá mỗi dòng một đoạn, để tốc độ đều ở mép. |
 | Quét 2 chiều | Khắc cả chiều đi lẫn chiều về, nhanh gấp khoảng hai lần. Nếu mép bị nhòe, hãy đo [bù lệch quét](./materials#bu-lech-quet). |
 | Chạy nhanh qua chỗ trống (G0) | Những đoạn trống dài trong một dòng được chạy với tốc độ di chuyển. Nhanh hơn nhiều với hình có nhiều khoảng trống. |
+| Tự chọn hướng quét | Hình rỗng và hình mảnh (khung, vòng, viền ngôi sao, lục giác, hình cao và hẹp) được chia thành từng phần, mỗi phần khắc theo trục X hoặc Y tuỳ hướng nào nhanh hơn: đầu khắc không còn lướt qua khoảng rỗng ở giữa. Bật sẵn; dùng khi góc quét là 0 và không quét chéo. (Lớp Tô) |
 | Góc quét, Quét chéo | Hướng các đường tô; lượt thứ hai xoay 90° cho màu đậm và đều hơn. (Lớp Tô) |
 | Đi viền sau khi khắc | Chạy lại đường viền một lần sau khi tô, cho mép sắc nét. (Lớp Tô) |
 | Tô tất cả một lượt | Quét mọi hình của lớp cùng lúc, từng dòng qua tất cả. Tắt: xong hình này mới sang hình khác. (Lớp Tô) |

@@ -129,6 +129,14 @@ export function LayerSettings({ l, patch, airAssist }: { l: Layer; patch: (p: Pa
           <input type="checkbox" checked={!!l.outline} title={t('lp.outlineTip')} onChange={(e) => patch({ outline: e.target.checked })} />
           <label title={t('lp.angleTip')}>{t('lp.angle')}</label>
           <NumField value={l.scanAngle ?? 0} step={15} title={t('lp.angleTip')} onCommit={(v) => patch({ scanAngle: ((((v % 180) + 180) % 180) || 0) })} />
+          <label title={t('lp.smartTip')}>{t('lp.smart')}</label>
+          <input
+            type="checkbox"
+            checked={l.smartScan !== false}
+            disabled={!!l.crossHatch || !!l.scanAngle}
+            title={t('lp.smartTip')}
+            onChange={(e) => patch({ smartScan: e.target.checked ? undefined : false })}
+          />
           <label title={t('lp.crossTip')}>{t('lp.cross')}</label>
           <input type="checkbox" checked={!!l.crossHatch} title={t('lp.crossTip')} onChange={(e) => patch({ crossHatch: e.target.checked })} />
           <label title={t('lp.fillAllTip')}>{t('lp.fillAll')}</label>

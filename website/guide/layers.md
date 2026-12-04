@@ -47,6 +47,7 @@ Every colour in the design is a layer with its own settings. The **Layers** tab 
 | Overscan (mm) | The head runs past each line by this distance, so the speed is even at the edges. |
 | Bidirectional | Engrave both left and right, about twice as fast. If edges look soft, measure the [scan offset](./materials#scan-offset). |
 | Fast blank gaps (G0) | Long blank stretches inside a line are crossed at travel speed. Much faster for designs with lots of empty space. |
+| Smart scan direction | Hollow and thin shapes (frames, rings, outlines of stars and hexagons, tall narrow shapes) are split into parts, each engraved along X or Y, whichever is faster: the head no longer sweeps across the empty middle. On by default; works with scan angle 0 and no cross-hatch. (Fill layers) |
 | Scan angle, Cross-hatch | Direction of the fill lines; a second pass at 90° gives a darker, more even fill. (Fill layers) |
 | Trace outline after fill | Traces the edges once after filling, for crisp edges. (Fill layers) |
 | Fill all at once | Scans all objects of the layer together, line by line across all of them. Off: one object after another. (Fill layers) |
